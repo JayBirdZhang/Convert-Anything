@@ -115,9 +115,6 @@ enum OriginalsMode: String, CaseIterable {
     var editableSlides: Bool {
         didSet { defaults.set(editableSlides, forKey: Keys.editableSlides) }
     }
-    var exportAllPages: Bool {
-        didSet { defaults.set(exportAllPages, forKey: Keys.allPages) }
-    }
     var launchAtLogin: Bool {
         didSet {
             guard launchAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
@@ -176,7 +173,6 @@ enum OriginalsMode: String, CaseIterable {
         static let quality = "quality"
         static let combinePDFs = "combinePDFs"
         static let notifications = "showNotifications"
-        static let allPages = "exportAllPages"
         static let editableSlides = "editableSlides"
     }
 
@@ -190,7 +186,6 @@ enum OriginalsMode: String, CaseIterable {
         quality = defaults.string(forKey: Keys.quality).flatMap(Quality.init) ?? .balanced
         combinePDFs = defaults.object(forKey: Keys.combinePDFs) as? Bool ?? true
         showNotifications = defaults.object(forKey: Keys.notifications) as? Bool ?? true
-        exportAllPages = defaults.object(forKey: Keys.allPages) as? Bool ?? true
         editableSlides = defaults.object(forKey: Keys.editableSlides) as? Bool ?? true
         launchAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -338,7 +333,7 @@ enum OriginalsMode: String, CaseIterable {
                 input: input, from: job.from, to: job.to, workDir: workDir,
                 title: job.fileURL.deletingPathExtension().lastPathComponent,
                 originalDir: job.fileURL.deletingLastPathComponent(),
-                allPages: exportAllPages,
+                allPages: true,   // A multi-page PDF or deck renamed to an image gives every page
                 outputExtension: job.fileURL.pathExtension.lowercased(),
                 editableSlides: editableSlides,
                 quality: quality)

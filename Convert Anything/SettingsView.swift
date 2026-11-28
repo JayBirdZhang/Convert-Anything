@@ -7,21 +7,14 @@ struct SettingsView: View {
     let back: () -> Void
     @Bindable private var updates = Updates.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // Temporary: lets the button looks be tried side by side in a Debug build. Remove once one is chosen.
-    @AppStorage("mockButtonLook") private var buttonLook = ButtonLook.bordered
-    @AppStorage("mockBorderlessDropdowns") private var borderlessDropdowns = false
 
     var body: some View {
         VStack(spacing: 0) {
             PageHeader(title: "Settings", back: back)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    #if DEBUG
-                    mockupSwitcher
-                    #endif
                     folders
                     conversions
-                        .modifier(DropdownLook(borderless: borderlessDropdowns))
                     Card(title: "General") {
                         SettingRow("Notify when done") {
                             Toggle("Notify when done", isOn: $model.showNotifications)
@@ -32,11 +25,13 @@ struct SettingsView: View {
                         }
                     }
                     Card(title: "Updates") {
-                        SettingRow("Check automatically", help: "Look for a new version about once a day and offer to install it.") {
+                        SettingRow("Check automatically", help: "Looks for a new version once a day.") {
                             Toggle("Check automatically", isOn: $updates.checksAutomatically)
                         }
                         CardDivider()
-                        versionRow
+                        SettingRow("Version \(updates.version)") {
+                            Button { updates.checkNow() } label: { controlText("Check Now") }
+                        }
                     }
                 }
                 .toggleStyle(.switch)
@@ -48,63 +43,6 @@ struct SettingsView: View {
             }
             .frame(maxHeight: 520)
             .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    #if DEBUG
-    private var mockupSwitcher: some View {
-        Card(title: "Mockup (Debug only)") {
-            SettingRow("Check Now look") {
-                Picker("Check Now look", selection: $buttonLook) {
-                    ForEach(ButtonLook.allCases, id: \.self) { controlText($0.title).tag($0) }
-                }
-            }
-            CardDivider()
-            SettingRow("Borderless dropdowns") {
-                Toggle("Borderless dropdowns", isOn: $borderlessDropdowns)
-            }
-        }
-    }
-    #endif
-
-    @ViewBuilder private var versionRow: some View {
-        if buttonLook == .row {
-            CardRowButton { updates.checkNow() } label: {
-                Text("Check for Updates").foregroundStyle(Color.accentColor)
-                Spacer()
-                Text("Version \(updates.version)").foregroundStyle(.secondary)
-            }
-        } else {
-            SettingRow("Version \(updates.version)") { checkNowButton }
-        }
-    }
-
-    @ViewBuilder private var checkNowButton: some View {
-        let action = { updates.checkNow() }
-        switch buttonLook {
-        case .bordered, .row:
-            Button(action: action) { controlText("Check Now") }
-        case .link:
-            Button(action: action) { controlText("Check Now") }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.accentColor)
-        case .hover:
-            Button(action: action) { controlText("Check Now") }
-                .buttonStyle(HoverFillButtonStyle())
-        case .pill:
-            Button(action: action) { controlText("Check Now") }
-                .buttonStyle(TintedPillButtonStyle())
-        case .icon:
-            Button(action: action) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("Check for updates")
-            .accessibilityLabel("Check Now")
         }
     }
 
@@ -138,33 +76,24 @@ struct SettingsView: View {
 
     private var conversions: some View {
         Card(title: "Conversions") {
-            SettingRow("Originals", help: "Move to Trash keeps a backup you can restore by renaming the file back (or ⌘Z in Finder).") {
-                Picker("Originals", selection: $model.originals) {
-                    ForEach(OriginalsMode.allCases, id: \.self) { controlText($0.title).tag($0) }
-                }
+            SettingRow("Originals", help: "What happens to the file you converted. From the Trash, Undo can bring it back.") {
+                FittedPicker("Originals", selection: $model.originals,
+                             options: OriginalsMode.allCases.map { ($0, $0.title) })
             }
             CardDivider()
-            SettingRow("Quality", help: "Smaller files: lower-quality photos (resized to at most 2560 px), audio and video (at most 1080p). Documents aren't affected.") {
-                Picker("Quality", selection: $model.quality) {
-                    ForEach(Quality.allCases, id: \.self) { controlText($0.title).tag($0) }
-                }
+            SettingRow("Quality", help: "Smaller files lowers the quality of photos, audio and video. Documents stay the same.") {
+                FittedPicker("Quality", selection: $model.quality,
+                             options: Quality.allCases.map { ($0, $0.title) })
             }
             CardDivider()
-            SettingRow("PDF to PowerPoint", help: "Editable text: text you can change, laid over the page's images and shapes. Page pictures: each page as an exact, non-editable image.") {
-                Picker("PDF to PowerPoint", selection: $model.editableSlides) {
-                    controlText("Editable text").tag(true)
-                    controlText("Page pictures").tag(false)
-                }
+            SettingRow("PDF to PowerPoint", help: "Editable text: you can change the words. Page pictures: looks exactly like the PDF, but can't be edited.") {
+                FittedPicker("PDF to PowerPoint", selection: $model.editableSlides,
+                             options: [(true, "Editable text"), (false, "Page pictures")])
             }
             CardDivider()
-            SettingRow("Export every page", detail: "PDFs and slides renamed to an image",
-                       help: "When a multi-page PDF or presentation is renamed to an image format, save every page as an image in a folder. Off: only the first page.") {
-                Toggle("Export every page", isOn: $model.exportAllPages)
-            }
-            CardDivider()
-            SettingRow("Combine PDFs", detail: "Files renamed to .pdf together",
-                       help: "When several files are renamed to .pdf at once, merge them into a single Combined.pdf in name order.") {
-                Toggle("Combine PDFs", isOn: $model.combinePDFs)
+            SettingRow("Combine files into one PDF",
+                       help: "Files renamed to .pdf at the same time become one PDF.") {
+                Toggle("Combine files into one PDF", isOn: $model.combinePDFs)
             }
         }
     }
@@ -213,12 +142,11 @@ private struct SettingRow<Control: View>: View {
     }
 }
 
-/// A watched folder, highlighted under the pointer. The remove button turns red when it's the one hovered.
+/// A watched folder. Only its remove button reacts to the pointer, turning red.
 private struct FolderRow: View {
     let path: String
     let displayPath: String
     let remove: () -> Void
-    @State private var hovering = false
     @State private var hoveringRemove = false
 
     var body: some View {
@@ -238,101 +166,104 @@ private struct FolderRow: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(hoveringRemove ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
-            .help("Stop watching this folder")
+            .help("Stop watching")
             .accessibilityLabel("Stop Watching")
             .onHover { hoveringRemove = $0 }
+            .animation(.easeOut(duration: 0.12), value: hoveringRemove)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 32)
-        .hoverHighlight(hovering)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-        .animation(.easeOut(duration: 0.12), value: hoveringRemove)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
     }
 }
 
-/// A whole card row that's a button, with the same pointer highlight as the rows above it.
+/// A button at the start of a card row, highlighted under the pointer around its own icon and text only.
 private struct CardRowButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: Label
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                label
-                Spacer()
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 8) { label }
+                    .padding(.horizontal, 6)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                    .hoverHighlight(hovering)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 32)
-            .contentShape(Rectangle())
-            .hoverHighlight(hovering)
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        // 6 here plus 6 inside the highlight lines the icon up with the folder icons above.
+        .padding(.horizontal, 6)
+        .frame(height: 36)
     }
 }
 
-// MARK: Button looks being tried out (temporary)
+/// A bordered dropdown only as wide as its current choice, so the text sits against the right edge
+/// like the other controls. A standard Picker is as wide as its longest option, which leaves a gap.
+/// It's the same AppKit pop-up button a Picker uses; a SwiftUI Menu doesn't open inside the panel.
+private struct FittedPicker<Value: Hashable>: NSViewRepresentable {
+    let title: String
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
 
-enum ButtonLook: String, CaseIterable {
-    case bordered, link, hover, pill, icon, row
-    var title: String {
-        switch self {
-        case .bordered: "1 · Bordered (current)"
-        case .link: "2 · Accent text"
-        case .hover: "3 · Fill on hover"
-        case .pill: "4 · Tinted pill"
-        case .icon: "5 · Icon only"
-        case .row: "6 · Whole row"
+    init(_ title: String, selection: Binding<Value>, options: [(Value, String)]) {
+        self.title = title
+        self._selection = selection
+        self.options = options.map { (value: $0.0, title: $0.1) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> FittedPopUpButton {
+        let button = FittedPopUpButton(frame: .zero, pullsDown: false)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 12)   // The size of the labels, like controlText
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setAccessibilityLabel(title)
+        return button
+    }
+
+    func updateNSView(_ button: FittedPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        let titles = options.map(\.title)
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            button.addItems(withTitles: titles)
+        }
+        if let index = options.firstIndex(where: { $0.value == selection }), button.indexOfSelectedItem != index {
+            button.selectItem(at: index)
+        }
+        button.invalidateIntrinsicContentSize()
+    }
+
+    final class Coordinator: NSObject {
+        var parent: FittedPicker
+        init(_ parent: FittedPicker) { self.parent = parent }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            let index = sender.indexOfSelectedItem
+            guard parent.options.indices.contains(index) else { return }
+            parent.selection = parent.options[index].value
+            sender.invalidateIntrinsicContentSize()
         }
     }
 }
 
-/// Plain text at rest; the rows' soft highlight behind it under the pointer.
-private struct HoverFillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { HoverFillLabel(configuration: configuration) }
-
-    private struct HoverFillLabel: View {
-        let configuration: Configuration
-        @State private var hovering = false
-        var body: some View {
-            configuration.label
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.quaternary.opacity(hovering || configuration.isPressed ? 1 : 0),
-                            in: RoundedRectangle(cornerRadius: 5))
-                .opacity(configuration.isPressed ? 0.7 : 1)
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .animation(.easeOut(duration: 0.12), value: hovering)
-        }
-    }
-}
-
-/// Accent text on a faint accent capsule.
-private struct TintedPillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(Color.accentColor.opacity(configuration.isPressed ? 0.22 : 0.12), in: Capsule())
-            .contentShape(Capsule())
-    }
-}
-
-/// Dropdowns as plain text with the ⌃⌄ arrows, or the standard bordered pop-up.
-private struct DropdownLook: ViewModifier {
-    let borderless: Bool
-    func body(content: Content) -> some View {
-        if borderless { content.buttonStyle(.borderless) } else { content }
+/// A pop-up button sized to its selected item rather than its widest one.
+final class FittedPopUpButton: NSPopUpButton {
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        guard let selected = selectedItem?.title, numberOfItems > 1 else { return size }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 12)]
+        let width = { (title: String) in ceil((title as NSString).size(withAttributes: attributes).width) }
+        let widest = itemTitles.map(width).max() ?? 0
+        size.width -= widest - width(selected)
+        return size
     }
 }
 

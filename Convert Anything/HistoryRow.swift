@@ -130,13 +130,13 @@ private struct JobRow: View {
     }
 
     private var cancelButton: some View {
-        IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel and restore the original name") { model.cancel(job) }
+        IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel") { model.cancel(job) }
     }
 
     @ViewBuilder private var actions: some View {
         if job.state == .done && job.canUndo {
             IconButton("Undo", symbol: "arrow.uturn.backward",
-                       help: "Bring back the original (you can also rename the file back, or press ⌘Z in Finder)") { model.undo(job) }
+                       help: "Bring back the original") { model.undo(job) }
         }
         IconButton("Show in Finder", symbol: "magnifyingglass") { model.reveal(job) }
     }
@@ -229,7 +229,7 @@ private struct BatchRow: View {
                     .font(.panelSmall)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel the rest and restore their original names") {
+                IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel the rest") {
                     model.cancel(batch)
                 }
             }
@@ -249,7 +249,7 @@ private struct BatchRow: View {
 
     @ViewBuilder private var actions: some View {
         if batch.jobs.contains(where: { $0.state == .done && $0.canUndo }) {
-            IconButton("Undo All", symbol: "arrow.uturn.backward", help: "Bring back every original from the Trash") {
+            IconButton("Undo All", symbol: "arrow.uturn.backward", help: "Bring back every original") {
                 model.undoAll(batch)
             }
         }

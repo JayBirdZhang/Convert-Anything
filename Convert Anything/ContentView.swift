@@ -26,6 +26,9 @@ struct ContentView: View {
         .frame(width: 340, height: height, alignment: .top)
         .clipped()
         .font(.panelBody)
+        // A wash of the window color over the panel's see-through material, so a dark or busy
+        // background behind it doesn't show through enough to hurt legibility.
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.55).ignoresSafeArea())
         .background(WindowReader { window in
             panelWindow = window
             if !reduceMotion { window.alphaValue = 0 }   // first open: it's on screen already
@@ -253,7 +256,7 @@ struct ContentView: View {
                 Button("Clear") { model.clearFinished() }
                     .buttonStyle(.borderless)
                     .font(.panelSmall)
-                    .help("Remove finished conversions from this list")
+                    .help("Clear finished conversions")
             }
         }
         .padding(.horizontal, 8)
