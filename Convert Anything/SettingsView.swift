@@ -29,12 +29,14 @@ struct SettingsView: View {
                         }
                         CardDivider()
                         SettingRow("Version \(updates.version)") {
-                            Button("Check Now") { updates.checkNow() }
+                            Button { updates.checkNow() } label: { controlText("Check Now") }
                         }
                     }
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                // Between the panel's 13 and 11 points: a whole page of 13 looks large beside the other pages.
+                .font(.system(size: 12))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
@@ -92,20 +94,20 @@ struct SettingsView: View {
         Card(title: "Conversions") {
             SettingRow("Originals", help: "Move to Trash keeps a backup you can restore by renaming the file back (or ⌘Z in Finder).") {
                 Picker("Originals", selection: $model.originals) {
-                    ForEach(OriginalsMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(OriginalsMode.allCases, id: \.self) { controlText($0.title).tag($0) }
                 }
             }
             CardDivider()
             SettingRow("Quality", help: "Smaller files: lower-quality photos (resized to at most 2560 px), audio and video (at most 1080p). Documents aren't affected.") {
                 Picker("Quality", selection: $model.quality) {
-                    ForEach(Quality.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(Quality.allCases, id: \.self) { controlText($0.title).tag($0) }
                 }
             }
             CardDivider()
             SettingRow("PDF to PowerPoint", help: "Editable text: text you can change, laid over the page's images and shapes. Page pictures: each page as an exact, non-editable image.") {
                 Picker("PDF to PowerPoint", selection: $model.editableSlides) {
-                    Text("Editable text").tag(true)
-                    Text("Page pictures").tag(false)
+                    controlText("Editable text").tag(true)
+                    controlText("Page pictures").tag(false)
                 }
             }
             CardDivider()
@@ -120,6 +122,12 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+/// Text inside a dropdown or button, at the size of the labels. The font has to be on the text itself:
+/// small controls ignore one set from outside.
+private func controlText(_ text: String) -> Text {
+    Text(text).font(.system(size: 12))
 }
 
 /// A label (and optional second line) on the left, its control on the right.
@@ -142,7 +150,7 @@ private struct SettingRow<Control: View>: View {
                 Text(title)
                 if let detail {
                     Text(detail)
-                        .font(.subheadline)
+                        .font(.panelSmall)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

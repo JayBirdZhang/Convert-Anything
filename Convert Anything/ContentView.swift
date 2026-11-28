@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// The menu-bar panel: a switch for watching, recent conversions, and links to the other pages.
 struct ContentView: View {
-    enum Page { case main, settings, formats }
+    nonisolated enum Page { case main, settings, formats }
 
     @Bindable var model: AppModel
     @State private var page: Page
@@ -14,25 +14,126 @@ struct ContentView: View {
     }
 
     var body: some View {
-        Group {
-            switch page {
-            case .main: main
-            case .settings: SettingsView(model: model) { page = .main }
-            case .formats: FormatsView { page = .main }
-            }
+        // Pages crossfade while the panel eases to the new one's height.
+        ZStack(alignment: .top) {
+            pageView(page)
+                // Each page at its own height, measured so the panel can grow or shrink to it smoothly.
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: Measure.self) { [page] in Measure(page: page, height: $0.size.height) } action: { resize(to: $0) }
+                .id(page)
+                .transition(.opacity)
         }
-        .frame(width: 340)
-        .background(WindowReader { panelWindow = $0 })
+        .frame(width: 340, height: height, alignment: .top)
+        .clipped()
+        .font(.panelBody)
+        .background(WindowReader { window in
+            panelWindow = window
+            if !reduceMotion { window.alphaValue = 0 }   // first open: it's on screen already
+            fadeIn(window)
+        })
+        // Reopening: the panel was made transparent when it closed. Becoming key is the backstop, in case
+        // a transparent window doesn't count as visible.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard let window = note.object as? NSWindow, window === panelWindow else { return }
+            fadeIn(window)
+        }
         // Closing the panel takes it back to the first page, like Control Center. Only the panel itself
         // closing counts: a picker's menu or the folder chooser also take focus, and must leave the page be.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
-            guard let window = note.object as? NSWindow, window === panelWindow,
-                  !window.occlusionState.contains(.visible) else { return }
-            page = .main
+            guard let window = note.object as? NSWindow, window === panelWindow else { return }
+            if window.occlusionState.contains(.visible) {
+                fadeIn(window)
+            } else {
+                page = .main
+                if !reduceMotion { window.alphaValue = 0 }   // so it fades in when it next opens
+            }
         }
     }
 
     @State private var panelWindow: NSWindow?
+
+    @ViewBuilder private func pageView(_ page: Page) -> some View {
+        switch page {
+        case .main: main
+        case .settings: SettingsView(model: model) { go(to: .main) }
+        case .formats: FormatsView { go(to: .main) }
+        }
+    }
+
+    // MARK: Resizing between pages
+
+    private nonisolated struct Measure: Equatable, Sendable {
+        let page: Page
+        let height: CGFloat
+    }
+
+    /// The panel's height: the current page's, or a step on the way to it. Always set (after the first
+    /// measure), because mid-fade both pages are on screen and the panel must not grow to the taller one.
+    @State private var height: CGFloat?
+    @State private var measuredHeight: CGFloat = 0
+    @State private var animatesNextResize = false
+    @State private var resizing: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Fades to another page with the panel held at its current height; `resize(to:)` then eases the
+    /// height to the new page's over the same time.
+    private func go(to newPage: Page) {
+        guard newPage != page else { return }
+        guard !reduceMotion, measuredHeight > 0 else {
+            page = newPage
+            return
+        }
+        height = height ?? measuredHeight
+        animatesNextResize = true
+        withAnimation(.timingCurve(0.25, 1, 0.5, 1, duration: Self.pageDuration)) { page = newPage }
+    }
+
+    /// Quick, and front-loaded (ease-out quart) so it feels snappy rather than slow to settle. The fade and
+    /// the height use the same curve so they move together.
+    private static let pageDuration = 0.18
+
+    /// Opening the panel fades it in, with the same timing as changing page.
+    private func fadeIn(_ window: NSWindow) {
+        guard window.alphaValue < 1 else { return }
+        guard !reduceMotion else {
+            window.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.pageDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 1, 0.5, 1)
+            window.animator().alphaValue = 1
+        }
+    }
+
+    private func resize(to measure: Measure) {
+        // The page fading out still reports its size; only the current page's counts.
+        guard measure.page == page else { return }
+        let from = height ?? measuredHeight
+        measuredHeight = measure.height
+        resizing?.cancel()
+        guard animatesNextResize, from > 0, abs(from - measure.height) > 1 else {
+            animatesNextResize = false
+            height = measure.height
+            return
+        }
+        animatesNextResize = false
+        let target = measure.height
+        // The menu-bar window follows its content's size but won't animate to it, so step the height
+        // frame by frame; each step resizes the window.
+        resizing = Task {
+            let clock = ContinuousClock()
+            let start = clock.now
+            let duration = Duration.seconds(Self.pageDuration)
+            while !Task.isCancelled {
+                let progress = min(1, (clock.now - start) / duration)
+                let eased = 1 - pow(1 - progress, 4)
+                height = from + (target - from) * eased
+                if progress >= 1 { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
 
     private var main: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,8 +152,8 @@ struct ContentView: View {
     /// The other pages and Quit, as one quiet row of labelled icons.
     private var footer: some View {
         HStack(spacing: 4) {
-            FooterButton("Formats", symbol: "square.grid.2x2", help: "What can I convert?") { page = .formats }
-            FooterButton("Settings", symbol: "gearshape") { page = .settings }
+            FooterButton("Formats", symbol: "square.grid.2x2", help: "What can I convert?") { go(to: .formats) }
+            FooterButton("Settings", symbol: "gearshape") { go(to: .settings) }
             Spacer(minLength: 0)
             FooterButton("Quit", symbol: "power", help: "Quit Convert Anything", shortcut: "q") {
                 NSApplication.shared.terminate(nil)
@@ -71,7 +172,7 @@ struct ContentView: View {
                     Text(status(named: true))
                     Text(status(named: false))
                 }
-                .font(.subheadline)
+                .font(.panelSmall)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .help(model.watchedFolders.map(displayPath).joined(separator: "\n"))
@@ -105,7 +206,7 @@ struct ContentView: View {
                 sampleFile("notes", "pdf")
             }
             Text("Change a file's extension in Finder to convert it")
-                .font(.subheadline)
+                .font(.panelSmall)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -122,7 +223,7 @@ struct ContentView: View {
                 Text(name)
                 ExtensionTag(ext, emphasized: ext == "pdf").padding(.leading, 1)
             }
-            .font(.subheadline)
+            .font(.panelSmall)
         }
     }
 
@@ -146,12 +247,12 @@ struct ContentView: View {
 
     private func dayHeader(_ title: String, showsClear: Bool) -> some View {
         HStack {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(title).font(.panelHeading).foregroundStyle(.secondary)
             Spacer()
             if showsClear && model.batches.contains(where: { !$0.isActive }) {
                 Button("Clear") { model.clearFinished() }
                     .buttonStyle(.borderless)
-                    .font(.subheadline)
+                    .font(.panelSmall)
                     .help("Remove finished conversions from this list")
             }
         }
@@ -237,13 +338,22 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.panelHeading)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 12)
             VStack(alignment: .leading, spacing: 0) { content }
                 .background(.quinary, in: RoundedRectangle(cornerRadius: 10))
         }
     }
+}
+
+extension Font {
+    // The panel's type: the system's own 13 and 11 point sizes. Text without a font of its own gets
+    // `panelBody` from ContentView.
+    static let panelBody = Font.system(size: 13)
+    static let panelSmall = Font.system(size: 11)
+    /// Section titles: "Watched folders", "Today". A point up from the small text so they don't read as faint.
+    static let panelHeading = Font.system(size: 12, weight: .medium)
 }
 
 extension View {
@@ -269,7 +379,7 @@ struct ExtensionTag: View {
         let kind = emphasized ? Format(fileExtension: ext)?.kind : nil
         Text("." + ext)
             .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(kind.map { AnyShapeStyle($0.ink) } ?? AnyShapeStyle(emphasized ? .primary : .secondary))
+            .foregroundStyle(kind.map { AnyShapeStyle($0.ink) } ?? (emphasized ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.75))))   // plain tags darker than .secondary, to stay legible
             .padding(.horizontal, 4)
             .frame(height: 16)
             .background(kind.map { AnyShapeStyle($0.wash) } ?? AnyShapeStyle(.quinary), in: RoundedRectangle(cornerRadius: 4))
@@ -291,7 +401,10 @@ extension Format.Kind {
     /// Text colour on the wash: dark in light mode, light in dark mode, so it stays readable.
     var ink: Color {
         let hue = hue
-        return Color(nsColor: NSColor(name: nil) { $0.isDark ? hue.dark : hue.light })
+        // Pushed a fifth of the way toward black (light mode) or white (dark mode) for contrast on the wash.
+        let light = hue.light.blended(withFraction: 0.2, of: .black) ?? hue.light
+        let dark = hue.dark.blended(withFraction: 0.2, of: .white) ?? hue.dark
+        return Color(nsColor: NSColor(name: nil) { $0.isDark ? dark : light })
     }
 
     /// The full-strength colour, for progress bars.
@@ -336,7 +449,7 @@ struct FooterButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                 Text(title)

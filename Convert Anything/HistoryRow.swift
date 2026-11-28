@@ -100,7 +100,7 @@ private struct JobRow: View {
         case .waiting:
             HStack(spacing: 8) {
                 change
-                Text("Waiting").font(.subheadline).foregroundStyle(.secondary)
+                Text("Waiting").font(.panelSmall).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 cancelButton
             }
@@ -110,7 +110,7 @@ private struct JobRow: View {
                 Text(([job.pageCount.map { "\($0) \(job.to.kind == .image ? "images" : "files")" },
                        isMissing ? "Moved or deleted" : nil,
                        now.map { timeLabel(job.started, now: $0) }].compactMap { $0 }).joined(separator: " · "))
-                    .font(.subheadline)
+                    .font(.panelSmall)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -226,7 +226,7 @@ private struct BatchRow: View {
             HStack(spacing: 6) {
                 ProgressView(value: batch.progress).controlSize(.small).tint(batch.to.kind.tint)
                 Text("\(batch.finishedCount) of \(batch.jobs.count)")
-                    .font(.subheadline)
+                    .font(.panelSmall)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel the rest and restore their original names") {
@@ -264,7 +264,7 @@ private struct DetailText: View {
 
     var body: some View {
         Text(text)
-            .font(.subheadline)
+            .font(.panelSmall)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

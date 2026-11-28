@@ -49,14 +49,16 @@ struct FormatsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .frame(maxHeight: 460)
+            // Most of the list at once: as tall as the screen allows, leaving room above and below the panel.
+            .frame(maxHeight: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 120))
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func row(_ label: String, _ formats: [Format]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(.subheadline)
+                .font(.panelSmall)
                 .foregroundStyle(.secondary)
                 .frame(width: 36, alignment: .leading)
             FlowLayout(spacing: 4) {
@@ -72,7 +74,7 @@ struct FormatsView: View {
 
     private func tip(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline)
+            .font(.panelSmall)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
