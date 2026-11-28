@@ -352,8 +352,8 @@ extension Font {
     // `panelBody` from ContentView.
     static let panelBody = Font.system(size: 13)
     static let panelSmall = Font.system(size: 11)
-    /// Section titles: "Watched folders", "Today". A point up from the small text so they don't read as faint.
-    static let panelHeading = Font.system(size: 12, weight: .medium)
+    /// Section titles: "Watched folders", "Today". Small but heavy, so they don't compete with row labels.
+    static let panelHeading = Font.system(size: 11, weight: .semibold)
 }
 
 extension View {
