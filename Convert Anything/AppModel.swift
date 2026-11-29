@@ -31,6 +31,7 @@ import UserNotifications
     var resultMissing = false   // Showing it in Finder found it gone
     var pageCount: Int?
     var task: Task<Void, Never>?
+    var alreadyPDF = false  // A PDF picked for "Combine into One PDF": nothing to convert, it's merged as it is
 
     init(originalURL: URL, fileURL: URL, from: Format, to: Format) {
         self.originalURL = originalURL
@@ -61,6 +62,7 @@ import UserNotifications
     var combinedURL: URL?       // When a batch renamed to PDF or M4B was merged into one file
     var joinProgress: Double?   // While an audiobook's parts are being joined into one, how far along it is
     var joinTask: Task<Void, Error>?
+    var combine: Bool?          // Set only for Finder-menu batches: whether to merge, whatever the settings say
 
     init(folder: URL, to: Format) {
         self.folder = folder
@@ -216,7 +218,19 @@ enum OriginalsMode: String, CaseIterable {
         launchAtLogin = SMAppService.mainApp.status == .enabled
 
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: Self.undoableCategory,
+                                   actions: [UNNotificationAction(identifier: NotificationDelegate.undoAction, title: "Undo")],
+                                   intentIdentifiers: []),
+        ])
+        notificationDelegate.onUndo = { [weak self] id in
+            guard let self, let batch = batches.first(where: { $0.id == id }) else { return }
+            undoAll(batch)
+        }
         watcher.onRename = { [weak self] from, to in self?.handleRename(from: from, to: to) }
+        FinderMenuRequests.handler = { [weak self] request in self?.handle(request) }
+        FinderMenuRequests.publish(undoable: [], always: true)   // A Finder menu still holding a list from before the app restarted
+        watchUndoable()
         IWork.needsAttention = { [weak self] title, body in
             Task { @MainActor [weak self] in self?.notify(title, body: body, important: true) }
         }
@@ -264,16 +278,28 @@ enum OriginalsMode: String, CaseIterable {
         let folder = newURL.deletingLastPathComponent()
         let batch: Batch
         if let open = batches.first(where: {
-            $0.folder == folder && $0.to == newFormat && !$0.summarized && Date().timeIntervalSince($0.lastAdded) < Self.batchWindow
+            $0.folder == folder && $0.to == newFormat && !$0.summarized && $0.combine == nil
+                && Date().timeIntervalSince($0.lastAdded) < Self.batchWindow
         }) {
             batch = open
         } else {
-            batch = Batch(folder: folder, to: newFormat)
-            batches.insert(batch, at: 0)
-            trimHistory()
+            batch = newBatch(folder: folder, to: newFormat)
         }
+        start(job, in: batch)
+    }
+
+    private func newBatch(folder: URL, to format: Format) -> Batch {
+        let batch = Batch(folder: folder, to: format)
+        batches.insert(batch, at: 0)
+        trimHistory()
+        return batch
+    }
+
+    /// Adds a renamed file to a batch and converts it, or puts its name back when it can't become that format.
+    private func start(_ job: Job, in batch: Batch) {
         batch.jobs.append(job)
         batch.lastAdded = Date()
+        let source = job.from, newFormat = job.to
 
         guard Converter.route(from: source, to: newFormat) != nil else {
             revertRename(job)
@@ -284,6 +310,75 @@ enum OriginalsMode: String, CaseIterable {
         }
         job.task = Task { await run(job) }
         updatePulse()
+    }
+
+    // MARK: Finder's "Convert to" menu
+
+    /// Converts files chosen in Finder's "Convert to ▸" menu. Each one is renamed to the new extension and
+    /// converted exactly as if the user had renamed it: the Originals setting, undo, Recent and notifications
+    /// all work the same. It works in any folder, and while watching is paused, because it was asked for.
+    ///
+    /// Plain "PDF" gives one PDF per file. "Combine into One PDF" merges them into one whatever the Combine
+    /// PDFs setting says, taking selected PDFs as they are; it goes in the first file's folder.
+    func handle(_ request: FinderMenuRequests.Request) {
+        switch request.action {
+        case .convert(let choice): convert(request.files, choice: choice)
+        case .undo: undo(files: request.files)
+        }
+    }
+
+    private func convert(_ files: [URL], choice: MenuPlan.Choice) {
+        let combine = choice == .combine
+        let target: Format
+        switch choice {
+        case .format(let format): target = format
+        case .combine: target = .pdf
+        }
+        let fileManager = FileManager.default
+        var made: [URL: Batch] = [:]
+        func batch(for file: URL) -> Batch {
+            let folder = (combine ? files[0] : file).deletingLastPathComponent()
+            if let batch = made[folder] { return batch }
+            let batch = newBatch(folder: folder, to: target)
+            batch.combine = combine
+            made[folder] = batch
+            return batch
+        }
+
+        for file in files {
+            guard let oldFormat = Format(fileExtension: file.pathExtension), fileManager.fileExists(atPath: file.path) else { continue }
+            if combine && oldFormat == .pdf {
+                let job = Job(originalURL: file, fileURL: file, from: .pdf, to: .pdf)
+                job.alreadyPDF = true
+                job.state = .done
+                job.resultURL = file
+                let batch = batch(for: file)
+                batch.jobs.append(job)
+                batch.lastAdded = Date()
+                continue
+            }
+            guard oldFormat != target else { continue }
+            let renamed = uniqueFileURL(file.deletingPathExtension().appendingPathExtension(target.preferredExtension))
+            do {
+                // The folder watcher ignores the app's own renames, so this doesn't start a second conversion.
+                try fileManager.moveItem(at: file, to: renamed)
+            } catch {
+                log.error("Finder menu couldn't rename \(file.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                notify("Couldn't convert \(file.lastPathComponent)", body: error.localizedDescription)
+                continue
+            }
+            guard let source = sourceFormat(of: renamed, oldFormat: oldFormat) else {
+                try? fileManager.moveItem(at: renamed, to: file)
+                notify("Couldn't convert \(file.lastPathComponent)", body: "Convert Anything can't read this file.")
+                continue
+            }
+            // It already was the new format under a wrong extension: the rename fixed it.
+            guard source != target else { continue }
+            start(Job(originalURL: file, fileURL: renamed, from: source, to: target), in: batch(for: file))
+        }
+        for batch in made.values {
+            if batch.jobs.isEmpty { batches.removeAll { $0 === batch } } else { summarizeWhenFinished(batch) }
+        }
     }
 
     /// What's actually inside the file decides the source format, not the old extension.
@@ -467,13 +562,18 @@ enum OriginalsMode: String, CaseIterable {
     /// are arriving for it.
     private func summarizeWhenFinished(_ batch: Batch) {
         guard !batch.isActive, !batch.summarized else { return }
+        // Renames trickle in, so a batch waits a moment for more before it's summed up. Finder's menu hands
+        // over all its files at once, so there's nothing to wait for.
+        let window = batch.combine == nil ? Self.batchWindow : 0
         Task {
-            let wait = batch.lastAdded.addingTimeInterval(Self.batchWindow).timeIntervalSinceNow
+            let wait = batch.lastAdded.addingTimeInterval(window).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !batch.isActive, !batch.summarized,
-                  Date().timeIntervalSince(batch.lastAdded) >= Self.batchWindow else { return }
+                  Date().timeIntervalSince(batch.lastAdded) >= window else { return }
             batch.summarized = true
-            if (combineAudiobooks && batch.to == .m4b) || (combinePDFs && batch.to == .pdf) { await combine(batch) }
+            if batch.to == .pdf ? (batch.combine ?? combinePDFs) : batch.to == .m4b && (batch.combine ?? combineAudiobooks) {
+                await combine(batch)
+            }
             summarize(batch)
             feedback.batchFinished(converted: batch.jobs.count { $0.state == .done })
         }
@@ -518,7 +618,20 @@ enum OriginalsMode: String, CaseIterable {
                     guard merged.write(to: combined) else { throw ConversionError.failed("Couldn't write the combined PDF.") }
                 }.value
             }
-            for url in files { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+            // The separate files go to the Trash. Selected PDFs that went in as they were are originals, so they follow the Originals setting.
+            for url in files {
+                let selected = batch.jobs.first { $0.alreadyPDF && $0.fileURL == url }
+                switch selected != nil ? originals : .trash {
+                case .trash:
+                    var trashed: NSURL?
+                    try? FileManager.default.trashItem(at: url, resultingItemURL: &trashed)
+                    selected?.originalInTrash = trashed as URL?   // So Undo can put it back
+                case .backup:
+                    selected?.originalInTrash = try? OriginalsBackup.keep(url, named: url.lastPathComponent)
+                case .delete: try? FileManager.default.removeItem(at: url)
+                case .keep: break
+                }
+            }
             batch.jobs.forEach { undoStore.remove(converted: $0.fileURL.path) }
             batch.jobs.filter { $0.resultURL.map(files.contains) == true }.forEach { $0.combinedInto = combined }
             batch.combinedURL = combined
@@ -540,7 +653,7 @@ enum OriginalsMode: String, CaseIterable {
             if job.state == .done, let result = job.resultURL {
                 let detail = job.pageCount.map { " · \($0) \(job.to.kind == .image ? "images" : "files")" } ?? ""
                 notify("Converted \(result.lastPathComponent)", body: "\(job.from.displayName) → \(job.to.displayName)\(detail)",
-                       reveal: [result])
+                       reveal: [result], undo: batch)
             } else if let (job, message) = failed.first {
                 notify("Couldn't convert \(job.originalURL.lastPathComponent)", body: message)
             }
@@ -551,18 +664,18 @@ enum OriginalsMode: String, CaseIterable {
         if let combined = batch.combinedURL {
             let skipped = failed.isEmpty ? "" : " · \(failed.count) couldn't be converted"
             notify("Combined \(done.count) files into \(combined.lastPathComponent)", body: "In \(batch.folder.lastPathComponent)\(skipped)",
-                   reveal: [combined])
+                   reveal: [combined], undo: batch)
         } else if failed.isEmpty {
             guard !done.isEmpty else { return }   // Everything was cancelled
             notify("Converted \(done.count) files to \(target)", body: "In \(batch.folder.lastPathComponent)",
-                   reveal: done.compactMap(\.resultURL))
+                   reveal: done.compactMap(\.resultURL), undo: batch)
         } else if done.isEmpty {
             notify("Couldn't convert \(failed.count) files to \(target)", body: failed[0].1)
         } else {
             let names = failed.prefix(3).map { $0.0.originalURL.lastPathComponent }.joined(separator: ", ")
             let more = failed.count > 3 ? " and \(failed.count - 3) more" : ""
             notify("Converted \(done.count) of \(done.count + failed.count) files to \(target)",
-                   body: "Not converted: \(names)\(more)", reveal: done.compactMap(\.resultURL))
+                   body: "Not converted: \(names)\(more)", reveal: done.compactMap(\.resultURL), undo: batch)
         }
     }
 
@@ -596,6 +709,49 @@ enum OriginalsMode: String, CaseIterable {
     }
 
     /// Trashes the converted file (or folder of images) and brings the original back from the Trash.
+    /// Finder's "Undo Conversion": undoes the conversions whose results these are, the same as the Undo
+    /// button in Recent. A combined PDF undoes its whole batch.
+    func undo(files: [URL]) {
+        let keys = Set(files.map(FinderMenuLink.key))
+        var found = false
+        for batch in batches {
+            if let combined = batch.combinedURL, keys.contains(FinderMenuLink.key(combined)) {
+                undoAll(batch)
+                found = true
+                continue
+            }
+            for job in batch.jobs where job.state == .done && job.canUndo && job.combinedInto == nil {
+                if let result = job.resultURL, keys.contains(FinderMenuLink.key(result)) { undo(job); found = true }
+            }
+        }
+        // The menu can be a step behind, for example when the app was quit since.
+        if !found { notify("Couldn't undo", body: "Convert Anything no longer has the original of \(files[0].lastPathComponent).", important: true) }
+    }
+
+    /// Converted files (or folders of pages, or combined PDFs) whose conversion can still be undone.
+    var undoableResults: [URL] {
+        batches.flatMap { batch -> [URL] in
+            if let combined = batch.combinedURL { return [combined] }
+            return batch.jobs.filter { $0.state == .done && $0.canUndo && $0.combinedInto == nil }.compactMap(\.resultURL)
+        }
+    }
+
+    /// Keeps Finder's "Undo Conversion" items in step with what can be undone.
+    private func publishUndoable() {
+        FinderMenuRequests.publish(undoable: undoableResults)
+    }
+
+    /// Publishes again whenever anything `undoableResults` depends on changes (a conversion finishing, an undo,
+    /// the history being trimmed), so no code path has to remember to.
+    private func watchUndoable() {
+        withObservationTracking { _ = undoableResults } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.publishUndoable()
+                self?.watchUndoable()
+            }
+        }
+    }
+
     func undo(_ job: Job) {
         guard job.state == .done, job.originalInTrash != nil || job.keptOriginal != nil,
               !undoing.contains(ObjectIdentifier(job)) else { return }
@@ -795,8 +951,11 @@ enum OriginalsMode: String, CaseIterable {
 
     // MARK: Notifications
 
+    private static let undoableCategory = "undoable"
+
     /// `important` notifications (an app is waiting for you) are shown even with "Notify when conversions finish" off.
-    private func notify(_ title: String, body: String, reveal: [URL] = [], important: Bool = false) {
+    /// With `undo`, the notification has an Undo button for that batch, when it can be undone (not with Originals set to Delete).
+    private func notify(_ title: String, body: String, reveal: [URL] = [], undo batch: Batch? = nil, important: Bool = false) {
         guard showNotifications || important else { return }
         let center = UNUserNotificationCenter.current()
         if !askedForNotifications {
@@ -806,19 +965,32 @@ enum OriginalsMode: String, CaseIterable {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if !reveal.isEmpty { content.userInfo = ["reveal": reveal.map(\.path)] }
+        if !reveal.isEmpty { content.userInfo["reveal"] = reveal.map(\.path) }
+        if let batch, batch.jobs.contains(where: { $0.state == .done && $0.canUndo }) {
+            content.categoryIdentifier = Self.undoableCategory
+            content.userInfo["batch"] = batch.id.uuidString
+        }
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }
 
-/// Shows banners even while the app's menu is open, and opens the file in Finder when one is clicked.
+/// Shows banners even while the app's menu is open, opens the file in Finder when one is clicked, and undoes the
+/// conversion from its Undo button.
 final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    nonisolated static let undoAction = "undo"
+    var onUndo: ((UUID) -> Void)?
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
         async -> UNNotificationPresentationOptions {
         [.banner, .list]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.actionIdentifier == Self.undoAction {
+            guard let id = (response.notification.request.content.userInfo["batch"] as? String).flatMap(UUID.init) else { return }
+            await MainActor.run { onUndo?(id) }
+            return
+        }
         guard let paths = response.notification.request.content.userInfo["reveal"] as? [String] else { return }
         await FinderReveal.show(paths.map { URL(fileURLWithPath: $0) })
     }

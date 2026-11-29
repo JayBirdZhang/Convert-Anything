@@ -36,8 +36,9 @@ https://github.com/user-attachments/assets/cd589974-3f86-4b3d-a146-ac4dc21ce3fd
 - **Lives in the menu bar.** Watches the folders you choose (Desktop, Documents and Downloads by default).
 - **Private.** Everything runs on your Mac: no uploads, no accounts, all offline.
 - **Keeps the details.** Converted files keep the original's dates, photos their EXIF, songs their tags and cover art.
-- **Undo by renaming back.** Change the extension back or just ⌘ + Z to get the original.
+- **Undo by renaming back.** Change the extension back or just ⌘ + Z to get the original. Or right-click → Undo Conversion, or Undo on the notification.
 - **Many files at once.** Select them, right-click → Rename..., and replace the extension.
+- **Or right-click → Convert to.** A Finder menu with the formats each file can become, in any folder.
 - **History by day.** Recent conversions in the menu, color-coded by kind of file.
 - **Updates itself** with [Sparkle](https://sparkle-project.org).
 
@@ -95,6 +96,8 @@ Requires macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
 Allow notifications when asked, and turn on **Open at login** if you want it always running.
 
 Hint: To convert multiple files at once, select them, right-click → Rename..., and replace the extension.
+
+Prefer a menu? Right-click files in Finder and choose **Convert to**. It lists what they can become, the likely ones first, and converts them just like a rename. Turn it on once: **Settings → Finder menu → Turn On…** takes you to the right place in System Settings.
 
 **Shortcuts and Terminal.** Shortcuts has a **Convert File** action. For Terminal, click **Settings → Command-line tool → Install…**, then run `convert-anything photo.heic jpg` or `convert-anything notes.md ~/Desktop/notes.docx` (`--help` lists the options). Both save the result next to the original (unless you give an output path) and use the app's settings, without adding to the menu's history.
 

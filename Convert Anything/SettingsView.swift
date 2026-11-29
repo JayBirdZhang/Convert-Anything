@@ -25,6 +25,8 @@ struct SettingsView: View {
                         }
                         CardDivider()
                         CommandLineToolRow()
+                        CardDivider()
+                        FinderMenuRow()
                     }
                     Card(title: "Updates") {
                         SettingRow("Check automatically", help: "Looks for a new version once a day.") {
@@ -118,6 +120,23 @@ struct SettingsView: View {
 /// small controls ignore one set from outside.
 private func controlText(_ text: String) -> Text {
     Text(text).font(.system(size: 12))
+}
+
+/// Whether Finder's right-click "Convert to" menu is on. It's turned on in System Settings, which can't tell
+/// the app when it changes, so this looks again whenever the app becomes active.
+private struct FinderMenuRow: View {
+    @State private var isEnabled = FinderMenuRequests.isEnabled
+
+    var body: some View {
+        SettingRow("Finder menu", detail: isEnabled ? "Right-click a file, then Convert to" : "Off. Turn it on in System Settings.",
+                   help: "Adds Convert to to the menu you get when you right-click files in Finder, as another way to convert them. Turn On… opens the place in System Settings where it's switched on.") {
+            Button(isEnabled ? "Settings…" : "Turn On…") { FinderMenuRequests.openSettings() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isEnabled = FinderMenuRequests.isEnabled
+        }
+        .onAppear { isEnabled = FinderMenuRequests.isEnabled }
+    }
 }
 
 /// A label (and optional second line) on the left, its control on the right.
