@@ -81,7 +81,7 @@ struct SettingsView: View {
 
     private var conversions: some View {
         Card(title: "Conversions") {
-            SettingRow("Originals", help: "What happens to the file you converted. From the Trash, Undo can bring it back.") {
+            SettingRow("Originals", help: "What happens to the file you converted. Keep privately holds it out of sight so Undo works, then deletes it.") {
                 FittedPicker("Originals", selection: $model.originals,
                              options: OriginalsMode.allCases.map { ($0, $0.title) })
             }
@@ -91,6 +91,8 @@ struct SettingsView: View {
                     FittedPicker("Keep for", selection: $model.keepOriginalsDays,
                                  options: OriginalsBackup.durations.map { ($0, OriginalsBackup.describe(days: $0)) })
                 }
+                CardDivider()
+                KeptOriginalsRow()
             }
             CardDivider()
             SettingRow("Quality", help: "Smaller files lowers the quality of photos, audio and video. Documents stay the same.") {
@@ -120,6 +122,37 @@ struct SettingsView: View {
 /// small controls ignore one set from outside.
 private func controlText(_ text: String) -> Text {
     Text(text).font(.system(size: 12))
+}
+
+/// How much space the privately kept originals take, with a way to free it at once. The size is worked out
+/// only while Settings is showing, off the main thread, so it costs nothing the rest of the time.
+private struct KeptOriginalsRow: View {
+    @State private var size: Int64?
+
+    var body: some View {
+        SettingRow("Kept originals", detail: detail,
+                   help: "Originals held so Undo works. Clearing them frees the space now, but Undo can't bring them back.") {
+            Button { clear() } label: { controlText("Clear Now") }
+                .disabled((size ?? 0) == 0)
+        }
+        .task { await measure() }
+    }
+
+    private var detail: String {
+        guard let size else { return "Measuring…" }
+        return size == 0 ? "None right now" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+    }
+
+    private func measure() async {
+        size = await Task.detached(priority: .utility) { OriginalsBackup.size() }.value
+    }
+
+    private func clear() {
+        Task {
+            await Task.detached(priority: .userInitiated) { OriginalsBackup.removeAll() }.value
+            await measure()
+        }
+    }
 }
 
 /// Whether Finder's right-click "Convert to" menu is on. It's turned on in System Settings, which can't tell

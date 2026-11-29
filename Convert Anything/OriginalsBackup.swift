@@ -62,6 +62,24 @@ nonisolated enum OriginalsBackup {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
+    /// How much disk the kept originals take, in bytes. Walks the folder, so it's only asked for while Settings is open.
+    static func size() -> Int64 {
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey],
+                                                         options: .skipsHiddenFiles) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in files {
+            total += Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
+    /// Deletes every kept original now. Undo can't bring those back afterwards.
+    static func removeAll() {
+        let fileManager = FileManager.default
+        guard let boxes = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        boxes.forEach { try? fileManager.removeItem(at: $0) }
+    }
+
     /// Deletes everything kept longer than `keepFor`, whichever Originals setting is on now.
     static func removeExpired(keepFor: TimeInterval) {
         let fileManager = FileManager.default
