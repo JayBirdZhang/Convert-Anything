@@ -4,10 +4,10 @@ import SwiftUI
 extension BugReport {
     nonisolated enum Destination: Sendable { case form, issue }
 
-    static let help = "Opens a form in your browser with your app and macOS versions, Mac model and a recent log filled in. "
-        + "File names and paths are left out, and you see everything before you send it."
+    static let help = "Opens a form in your browser with versions and a recent log filled in. "
+        + "File names and paths are left out; you see it all before sending."
     static let jobHelp = "Opens a form in your browser with this conversion's formats and error filled in. "
-        + "File names and paths are left out, and you see everything before you send it."
+        + "File names and paths are left out; you see it all before sending."
 
     /// The report being prepared, so pressing again while it's on its way doesn't open a second tab.
     private static var preparing: Task<Void, Never>?
@@ -62,13 +62,13 @@ struct BugReportCard: View {
                     Text("Report a bug")
                     Spacer(minLength: 8)
                     if preparing { ProgressView().controlSize(.small) }
-                    Button("Report a Bug…") { report(.form) }
+                    Button { report(.form) } label: { controlText("Report a Bug…") }
                         .help(BugReport.help)
                 }
                 Button("Have a GitHub account? Open an issue instead.") { report(.issue) }
                     .buttonStyle(.link)
-                    .font(.subheadline)
-                    .help("Opens a new, public GitHub issue with the same details filled in. Issues are public.")
+                    .font(.panelSmall)
+                    .help("Opens a public GitHub issue with the same details filled in.")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

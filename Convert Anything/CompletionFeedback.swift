@@ -200,7 +200,7 @@ struct NotificationNote: View {
                 Text("·").foregroundStyle(.tertiary)
                 Button("Not now") { feedback.notNow() }.foregroundStyle(.secondary)
             }
-            .font(.subheadline)
+            .font(.panelSmall)
             .buttonStyle(.borderless)
             .lineLimit(1)
             .padding(.horizontal, 16)

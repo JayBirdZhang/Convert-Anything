@@ -828,7 +828,7 @@ enum OriginalsMode: String, CaseIterable {
     func undoUnavailableReason(_ job: Job) -> String? {
         guard job.keptAt != nil else { return nil }
         if let until = keptUntil(job), until < Date() {
-            return "The original was kept until \(until.formatted(date: .abbreviated, time: .shortened)) and has been deleted."
+            return "The original was deleted on \(until.formatted(date: .abbreviated, time: .shortened))."
         }
         return job.originalGone ? "The original has been deleted." : nil
     }

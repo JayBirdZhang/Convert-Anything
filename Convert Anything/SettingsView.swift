@@ -81,13 +81,13 @@ struct SettingsView: View {
 
     private var conversions: some View {
         Card(title: "Conversions") {
-            SettingRow("Originals", help: "What happens to the file you converted. Keep privately holds it out of sight so Undo works, then deletes it.") {
+            SettingRow("Originals", help: "What happens to the file you converted. Keep privately lets Undo bring it back for a while.") {
                 FittedPicker("Originals", selection: $model.originals,
                              options: OriginalsMode.allCases.map { ($0, $0.title) })
             }
             if model.originals == .backup {
                 CardDivider()
-                SettingRow("Keep for", help: "How long Undo can bring originals back. Then they're deleted.") {
+                SettingRow("Keep for", help: "How long Undo works. Then they're deleted.") {
                     FittedPicker("Keep for", selection: $model.keepOriginalsDays,
                                  options: OriginalsBackup.durations.map { ($0, OriginalsBackup.describe(days: $0)) })
                 }
@@ -111,7 +111,7 @@ struct SettingsView: View {
             }
             CardDivider()
             SettingRow("Combine files into one audiobook",
-                       help: "Audio renamed to .m4b at the same time becomes one book, a chapter per file.") {
+                       help: "Files renamed to .m4b at the same time become one audiobook.") {
                 Toggle("Combine files into one audiobook", isOn: $model.combineAudiobooks)
             }
         }
@@ -120,7 +120,7 @@ struct SettingsView: View {
 
 /// Text inside a dropdown or button, at the size of the labels. The font has to be on the text itself:
 /// small controls ignore one set from outside.
-private func controlText(_ text: String) -> Text {
+func controlText(_ text: String) -> Text {
     Text(text).font(.system(size: 12))
 }
 
@@ -131,7 +131,7 @@ private struct KeptOriginalsRow: View {
 
     var body: some View {
         SettingRow("Kept originals", detail: detail,
-                   help: "Originals held so Undo works. Clearing them frees the space now, but Undo can't bring them back.") {
+                   help: "Frees the space now, but Undo won't work for them.") {
             Button { clear() } label: { controlText("Clear Now") }
                 .disabled((size ?? 0) == 0)
         }
@@ -140,7 +140,7 @@ private struct KeptOriginalsRow: View {
 
     private var detail: String {
         guard let size else { return "Measuring…" }
-        return size == 0 ? "None right now" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        return size == 0 ? "None" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
     private func measure() async {
@@ -161,9 +161,9 @@ private struct FinderMenuRow: View {
     @State private var isEnabled = FinderMenuRequests.isEnabled
 
     var body: some View {
-        SettingRow("Finder menu", detail: isEnabled ? "Right-click a file, then Convert to" : "Off. Turn it on in System Settings.",
-                   help: "Adds Convert to to the menu you get when you right-click files in Finder, as another way to convert them. Turn On… opens the place in System Settings where it's switched on.") {
-            Button(isEnabled ? "Settings…" : "Turn On…") { FinderMenuRequests.openSettings() }
+        SettingRow("Finder menu", detail: isEnabled ? "Right-click a file › Convert to" : "Off. Turn on in System Settings.",
+                   help: "Adds Convert to to Finder's right-click menu. Turn On… opens System Settings, where it's switched on.") {
+            Button { FinderMenuRequests.openSettings() } label: { controlText(isEnabled ? "Settings…" : "Turn On…") }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             isEnabled = FinderMenuRequests.isEnabled

@@ -92,10 +92,8 @@ struct CommandLineToolRow: View {
 
     var body: some View {
         SettingRow("Command-line tool", detail: detail,
-                   help: "Converts from Terminal: \(CommandLineTool.name) photo.heic jpg. Run \(CommandLineTool.name) --help for more.") {
-            Button(state == .installed ? "Remove" : "Install…") {
-                Task { await toggle() }
-            }
+                   help: "Convert from Terminal: \(CommandLineTool.name) photo.heic jpg") {
+            Button { Task { await toggle() } } label: { controlText(state == .installed ? "Remove" : "Install…") }
             .disabled(working)
         }
         .onAppear { state = CommandLineInstaller.state }
@@ -106,8 +104,8 @@ struct CommandLineToolRow: View {
         switch state {
         case .installed: return "\(CommandLineTool.name) in Terminal"
         case .notInstalled: return "Adds \(CommandLineTool.name) to Terminal"
-        case .otherCopy: return "Runs another copy of the app. Install again to use this one."
-        case .foreign: return "\(CommandLineInstaller.shim.path) is taken by something else"
+        case .otherCopy: return "Runs another copy. Install again to use this one."
+        case .foreign: return "\(CommandLineInstaller.shim.path) is already taken"
         }
     }
 
