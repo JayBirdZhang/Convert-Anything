@@ -139,6 +139,7 @@ enum HeadlessConversion {
             try fileManager.removeItem(at: destination)
         }
         try fileManager.moveItem(at: result, to: destination)
+        OriginalDates(of: plan.input).apply(to: destination)   // As a rename does: the result keeps the original's dates
 
         if options.replaceOriginal {
             do {
