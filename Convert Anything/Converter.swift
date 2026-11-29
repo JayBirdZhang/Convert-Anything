@@ -72,7 +72,7 @@ enum Converter {
     static func isHeavy(from: Format, to: Format) -> Bool {
         switch route(from: from, to: to) {
         case .media: from.kind == .video || to.kind == .video
-        case .fromSlides, .slidesExport: true
+        case .fromSlides, .slidesExport: from != .odp   // OpenDocument slides are laid out without Keynote
         case .spreadsheet: !Spreadsheets.runsWithoutNumbers(from: from, to: to)
         case .document: from == .pages || (to == .pdf && [.docx, .doc, .rtf].contains(from))
         case .documentToImage: isHeavy(from: from, to: .pdf)
@@ -117,6 +117,13 @@ enum Converter {
             }
         case .pdfToImage:
             result = try await renderPages(of: request.input, request: request, output: output, progress: progress)
+        case .fromSlides where request.from == .odp:
+            // Keynote and Quick Look can't open OpenDocument, so the app lays the slides out itself.
+            let pdf = request.to == .pdf ? output : request.workDir.appending(path: "slides.pdf")
+            try await OpenDocumentSlides.renderPDF(request.input, workDir: request.workDir, output: pdf)
+            if request.to != .pdf {
+                result = try await renderPages(of: pdf, request: request, output: output, progress: progress)
+            }
         case .fromSlides:
             let pdf = request.to == .pdf ? output : request.workDir.appending(path: "slides.pdf")
             // Keynote matches PowerPoint's fonts and layout best. When it isn't installed or fails, Quick Look
@@ -132,14 +139,22 @@ enum Converter {
             if request.to != .pdf {
                 result = try await renderPages(of: pdf, request: request, output: output, progress: progress)
             }
+        case .slidesExport where request.from == .odp:
+            // Keynote can't open OpenDocument: the slides are laid out as a PDF, which becomes a deck like any PDF.
+            let pdfRequest = Request(input: request.workDir.appending(path: "slides.pdf"), from: .pdf, to: .pptx, workDir: request.workDir,
+                                     title: request.title, originalDir: request.originalDir, editableSlides: request.editableSlides, quality: request.quality)
+            try await OpenDocumentSlides.renderPDF(request.input, workDir: request.workDir, output: pdfRequest.input)
+            try await SlideBuilder.build(pdfRequest, output: output, progress: progress)
         case .slidesExport:
             try await IWork.export(request.input, with: .keynote, as: .powerPoint, to: output)
         case .toSlides:
             try await SlideBuilder.build(request, output: output, progress: progress)
         case .spreadsheet:
             switch (request.from, request.to) {
-            case (.xlsx, .csv):
+            case (.xlsx, .csv), (.ods, .csv):
                 result = try await Spreadsheets.xlsxToCSV(request, output: output)
+            case (.ods, .xlsx):
+                try await OpenDocumentSheets.writeXLSX(request, output: output)
             case (.csv, .xlsx):
                 try await Spreadsheets.csvToXLSX(request, output: output)
             case (_, .json):
@@ -148,8 +163,10 @@ enum Converter {
                 try await DataFormats.jsonToTable(request, output: output)
             default:
                 let format: IWork.ExportFormat = request.to == .pdf ? .pdf : request.to == .csv ? .csv : .excel
-                // Numbers can't open JSON, so it gets the table as a CSV file.
-                let source = request.from == .json ? try await DataFormats.jsonAsCSV(request) : request.input
+                // Numbers can't open JSON or OpenDocument, so it gets the table as a CSV or Excel file.
+                let source = request.from == .json ? try await DataFormats.jsonAsCSV(request)
+                    : request.from == .ods ? try await OpenDocumentSheets.writeXLSX(request, output: request.workDir.appending(path: "from-ods.xlsx"))
+                    : request.input
                 result = try await IWork.export(source, with: .numbers, as: format, to: output)
             }
         case .textRecognition:
