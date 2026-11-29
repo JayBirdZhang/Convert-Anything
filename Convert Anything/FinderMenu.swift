@@ -58,6 +58,9 @@ enum FinderMenuRequests {
     static func openSettings() { FIFinderSyncController.showExtensionManagementInterface() }
 
     fileprivate static func received(_ event: NSAppleEventDescriptor) {
+        // Picking Convert to in Finder is the user asking for the app, so a launch it caused is a normal one,
+        // not the start-convert-quit kind Shortcuts gets (that would also hold back the icon for 5 s).
+        BackgroundLaunch.shared.openedByUser()
         guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let link = URLComponents(string: text), link.scheme == FinderMenuLink.scheme,
               link.host == FinderMenuLink.convertHost || link.host == FinderMenuLink.undoHost else { return }
