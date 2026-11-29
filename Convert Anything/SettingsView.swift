@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var model: AppModel
     let back: () -> Void
     @Bindable private var updates = Updates.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,18 +27,20 @@ struct SettingsView: View {
                         CommandLineToolRow()
                     }
                     Card(title: "Updates") {
-                        SettingRow("Check automatically", help: "Look for a new version about once a day and offer to install it.") {
+                        SettingRow("Check automatically", help: "Looks for a new version once a day.") {
                             Toggle("Check automatically", isOn: $updates.checksAutomatically)
                         }
                         CardDivider()
                         SettingRow("Version \(updates.version)") {
-                            Button("Check Now") { updates.checkNow() }
+                            Button { updates.checkNow() } label: { controlText("Check Now") }
                         }
                     }
                     BugReportCard(model: model)
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                // Between the panel's 13 and 11 points: a whole page of 13 looks large beside the other pages.
+                .font(.system(size: 12))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
@@ -49,93 +52,72 @@ struct SettingsView: View {
     private var folders: some View {
         Card(title: "Watched folders") {
             ForEach(model.watchedFolders, id: \.self) { path in
-                HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
-                        .resizable()
-                        .frame(width: 16, height: 16)
-                    Text(displayPath(path))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(path)
-                    Spacer(minLength: 4)
-                    Button {
-                        model.removeFolder(path)
-                    } label: {
-                        Label("Stop Watching", systemImage: "minus.circle")
-                            .labelStyle(.iconOnly)
+                VStack(spacing: 0) {
+                    FolderRow(path: path, displayPath: displayPath(path)) {
+                        withAnimation(listAnimation) { model.removeFolder(path) }
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("Stop watching this folder")
+                    CardDivider()
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                CardDivider()
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            Button {
-                model.addFolder()
+            CardRowButton {
+                withAnimation(listAnimation) { model.addFolder() }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .medium))
-                        .frame(width: 16, height: 16)
-                    Text("Add Folder…")
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .contentShape(Rectangle())
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 16, height: 16)
+                Text("Add Folder…")
             }
-            .buttonStyle(.borderless)
             .foregroundStyle(Color.accentColor)
         }
     }
 
+    /// Rows slide in and out as folders are added and removed; a plain fade with Reduce Motion on.
+    private var listAnimation: Animation? {
+        reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25)
+    }
+
     private var conversions: some View {
         Card(title: "Conversions") {
-            SettingRow("Originals", help: "Move to Trash keeps a backup you can restore by renaming the file back (or ⌘Z in Finder). Keep privately does the same without cluttering the Trash: originals are kept out of sight for a while so Undo still works, then deleted.") {
-                Picker("Originals", selection: $model.originals) {
-                    ForEach(OriginalsMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
+            SettingRow("Originals", help: "What happens to the file you converted. From the Trash, Undo can bring it back.") {
+                FittedPicker("Originals", selection: $model.originals,
+                             options: OriginalsMode.allCases.map { ($0, $0.title) })
             }
             if model.originals == .backup {
                 CardDivider()
-                SettingRow("Keep for", help: "How long originals are kept so Undo still works. After that they're deleted for good.") {
-                    Picker("Keep for", selection: $model.keepOriginalsDays) {
-                        ForEach(OriginalsBackup.durations, id: \.self) { Text(OriginalsBackup.describe(days: $0)).tag($0) }
-                    }
+                SettingRow("Keep for", help: "How long Undo can bring originals back. Then they're deleted.") {
+                    FittedPicker("Keep for", selection: $model.keepOriginalsDays,
+                                 options: OriginalsBackup.durations.map { ($0, OriginalsBackup.describe(days: $0)) })
                 }
             }
             CardDivider()
-            SettingRow("Quality", help: "Smaller files: lower-quality photos (resized to at most 2560 px), audio and video (at most 1080p). Documents aren't affected.") {
-                Picker("Quality", selection: $model.quality) {
-                    ForEach(Quality.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
+            SettingRow("Quality", help: "Smaller files lowers the quality of photos, audio and video. Documents stay the same.") {
+                FittedPicker("Quality", selection: $model.quality,
+                             options: Quality.allCases.map { ($0, $0.title) })
             }
             CardDivider()
-            SettingRow("PDF to PowerPoint", help: "Editable text: text you can change, laid over the page's images and shapes. Page pictures: each page as an exact, non-editable image.") {
-                Picker("PDF to PowerPoint", selection: $model.editableSlides) {
-                    Text("Editable text").tag(true)
-                    Text("Page pictures").tag(false)
-                }
+            SettingRow("PDF to PowerPoint", help: "Editable text: you can change the words. Page pictures: looks exactly like the PDF, but can't be edited.") {
+                FittedPicker("PDF to PowerPoint", selection: $model.editableSlides,
+                             options: [(true, "Editable text"), (false, "Page pictures")])
             }
             CardDivider()
-            SettingRow("Export every page", detail: "PDFs and slides renamed to an image",
-                       help: "When a multi-page PDF or presentation is renamed to an image format, save every page as an image in a folder. Off: only the first page.") {
-                Toggle("Export every page", isOn: $model.exportAllPages)
+            SettingRow("Combine files into one PDF",
+                       help: "Files renamed to .pdf at the same time become one PDF.") {
+                Toggle("Combine files into one PDF", isOn: $model.combinePDFs)
             }
             CardDivider()
-            SettingRow("Combine PDFs", detail: "Files renamed to .pdf together",
-                       help: "When several files are renamed to .pdf at once, merge them into a single Combined.pdf in name order.") {
-                Toggle("Combine PDFs", isOn: $model.combinePDFs)
-            }
-            CardDivider()
-            SettingRow("Combine audiobooks", detail: "Files renamed to .m4b together",
-                       help: "When several audio files are renamed to .m4b at once, join them into one audiobook in name order, a chapter per file, named after their album. Off: each file becomes its own audiobook.") {
-                Toggle("Combine audiobooks", isOn: $model.combineAudiobooks)
+            SettingRow("Combine files into one audiobook",
+                       help: "Audio renamed to .m4b at the same time becomes one book, a chapter per file.") {
+                Toggle("Combine files into one audiobook", isOn: $model.combineAudiobooks)
             }
         }
     }
+}
+
+/// Text inside a dropdown or button, at the size of the labels. The font has to be on the text itself:
+/// small controls ignore one set from outside.
+private func controlText(_ text: String) -> Text {
+    Text(text).font(.system(size: 12))
 }
 
 /// A label (and optional second line) on the left, its control on the right.
@@ -158,7 +140,7 @@ struct SettingRow<Control: View>: View {
                 Text(title)
                 if let detail {
                     Text(detail)
-                        .font(.subheadline)
+                        .font(.system(size: 10.5))   // a step under its label, so the pair reads as title and note
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -172,6 +154,131 @@ struct SettingRow<Control: View>: View {
         .padding(.vertical, 8)
         .frame(minHeight: 36)
         .help(help ?? "")
+    }
+}
+
+/// A watched folder. Only its remove button reacts to the pointer, turning red.
+private struct FolderRow: View {
+    let path: String
+    let displayPath: String
+    let remove: () -> Void
+    @State private var hoveringRemove = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                .resizable()
+                .frame(width: 16, height: 16)
+            Text(displayPath)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(path)
+            Spacer(minLength: 4)
+            Button(action: remove) {
+                Image(systemName: hoveringRemove ? "minus.circle.fill" : "minus.circle")
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(hoveringRemove ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+            .help("Stop watching")
+            .accessibilityLabel("Stop Watching")
+            .onHover { hoveringRemove = $0 }
+            .animation(.easeOut(duration: 0.12), value: hoveringRemove)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+    }
+}
+
+/// A button at the start of a card row, highlighted under the pointer around its own icon and text only.
+private struct CardRowButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 8) { label }
+                    .padding(.horizontal, 6)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
+                    .hoverHighlight(hovering)
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            Spacer(minLength: 0)
+        }
+        // 6 here plus 6 inside the highlight lines the icon up with the folder icons above.
+        .padding(.horizontal, 6)
+        .frame(height: 36)
+    }
+}
+
+/// A bordered dropdown only as wide as its current choice, so the text sits against the right edge
+/// like the other controls. A standard Picker is as wide as its longest option, which leaves a gap.
+/// It's the same AppKit pop-up button a Picker uses; a SwiftUI Menu doesn't open inside the panel.
+private struct FittedPicker<Value: Hashable>: NSViewRepresentable {
+    let title: String
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+
+    init(_ title: String, selection: Binding<Value>, options: [(Value, String)]) {
+        self.title = title
+        self._selection = selection
+        self.options = options.map { (value: $0.0, title: $0.1) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> FittedPopUpButton {
+        let button = FittedPopUpButton(frame: .zero, pullsDown: false)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 12)   // The size of the labels, like controlText
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setAccessibilityLabel(title)
+        return button
+    }
+
+    func updateNSView(_ button: FittedPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        let titles = options.map(\.title)
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            button.addItems(withTitles: titles)
+        }
+        if let index = options.firstIndex(where: { $0.value == selection }), button.indexOfSelectedItem != index {
+            button.selectItem(at: index)
+        }
+        button.invalidateIntrinsicContentSize()
+    }
+
+    final class Coordinator: NSObject {
+        var parent: FittedPicker
+        init(_ parent: FittedPicker) { self.parent = parent }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            let index = sender.indexOfSelectedItem
+            guard parent.options.indices.contains(index) else { return }
+            parent.selection = parent.options[index].value
+            sender.invalidateIntrinsicContentSize()
+        }
+    }
+}
+
+/// A pop-up button sized to its selected item rather than its widest one.
+final class FittedPopUpButton: NSPopUpButton {
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        guard let selected = selectedItem?.title, numberOfItems > 1 else { return size }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 12)]
+        let width = { (title: String) in ceil((title as NSString).size(withAttributes: attributes).width) }
+        let widest = itemTitles.map(width).max() ?? 0
+        size.width -= widest - width(selected)
+        return size
     }
 }
 

@@ -33,30 +33,28 @@ struct FormatsView: View {
                         }
                     }
                     Card(title: "Tips") {
-                        tip("Rename a photo or scanned PDF to .txt or .docx to get its text")
+                        tip("Rename a photo or scan to .txt to get its text")
                         CardDivider()
-                        tip("Camera RAW photos, Photoshop files and SVG drawings can be converted, but not created")
+                        tip("Rename audio to .txt or video to .srt for a transcript")
                         CardDivider()
-                        tip("Rename a recording to .txt, or a video to .srt, for a transcript made on your Mac")
+                        tip("To undo, rename the file back or press ⌘Z in Finder")
                         CardDivider()
-                        tip("Rename a file back to undo, or press ⌘Z in Finder")
-                        CardDivider()
-                        tip("To convert many files, select them, choose Rename… from the right-click menu and replace the extension")
-                        CardDivider()
-                        tip("PowerPoint, Excel and iWork files use Keynote, Numbers or Pages, free from Apple")
+                        tip("For many files, select them and right-click › Rename…")
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .frame(maxHeight: 460)
+            // Most of the list at once: as tall as the screen allows, leaving room above and below the panel.
+            .frame(maxHeight: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 120))
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func row(_ label: String, _ formats: [Format]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .font(.subheadline)
+                .font(.panelSmall)
                 .foregroundStyle(.secondary)
                 .frame(width: 36, alignment: .leading)
             FlowLayout(spacing: 4) {
@@ -72,7 +70,7 @@ struct FormatsView: View {
 
     private func tip(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline)
+            .font(.panelSmall)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
