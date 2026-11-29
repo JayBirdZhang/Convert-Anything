@@ -1,0 +1,77 @@
+import Observation
+import SwiftUI
+
+/// After an update: a small dot on the menu's Settings button, and a quiet dot beside each setting that's new
+/// since the version whose Settings the person last looked at. Nothing runs or waits: it's worked out once at
+/// launch, and again only when Settings opens.
+@Observable final class WhatsNew {
+    static let shared = WhatsNew()
+
+    /// The Settings rows each version added, by the title they show. Add a line for each release.
+    static let newRows: [(version: String, titles: [String])] = [
+        ("1.6", ["Finder menu", "Command-line tool", "Report a bug", "Keep for", "Kept originals",
+                 "Combine files into one audiobook"]),
+    ]
+
+    /// The dot on the Settings button: updated, and Settings not opened since.
+    private(set) var showsDot = false
+    /// Rows to mark, during one visit to Settings.
+    private(set) var marked: Set<String> = []
+
+    @ObservationIgnored private var pending: Set<String> = []
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
+    private static let key = "settingsSeenVersion"
+    /// Settings 1.5 wrote. 1.5 didn't record a version, so any of these means an upgrade; a fresh install has none yet.
+    private static let version15Keys = ["watchedFolders", "originals", "moveOriginalsToTrash", "showNotifications",
+                                        "quality", "combinePDFs", "editableSlides", "paused"]
+
+    /// Called once, early in launch, before the app's own settings are saved.
+    private init() {
+        let seen: String
+        if let saved = defaults.string(forKey: Self.key) {
+            seen = saved
+        } else if Self.version15Keys.contains(where: { defaults.object(forKey: $0) != nil }) {
+            seen = "1.5"
+        } else {
+            defaults.set(current, forKey: Self.key)   // Fresh install: nothing is new
+            return
+        }
+        guard !current.isEmpty, seen.compare(current, options: .numeric) == .orderedAscending else { return }
+        pending = Set(Self.newRows.filter {
+            seen.compare($0.version, options: .numeric) == .orderedAscending
+                && $0.version.compare(current, options: .numeric) != .orderedDescending
+        }.flatMap(\.titles))
+        if pending.isEmpty {
+            defaults.set(current, forKey: Self.key)   // Updated, but with nothing to point at
+        } else {
+            showsDot = true
+        }
+    }
+
+    /// Settings appeared: the dot goes, the version is saved, and the new rows are marked until it closes.
+    func settingsOpened() {
+        guard showsDot else { return }
+        showsDot = false
+        marked = pending
+        pending = []
+        defaults.set(current, forKey: Self.key)
+    }
+
+    func settingsClosed() {
+        if !marked.isEmpty { marked = [] }
+    }
+}
+
+extension View {
+    /// A tiny accent dot in the margin beside a row that's new since the last-seen version.
+    func whatsNewMarker(_ title: String) -> some View {
+        overlay(alignment: .leading) {
+            if WhatsNew.shared.marked.contains(title) {
+                Circle().fill(Color.accentColor).frame(width: 5, height: 5).padding(.leading, 4)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}

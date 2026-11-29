@@ -49,6 +49,8 @@ struct SettingsView: View {
             .frame(maxHeight: 520)
             .fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear { WhatsNew.shared.settingsOpened() }
+        .onDisappear { WhatsNew.shared.settingsClosed() }
     }
 
     private var folders: some View {
@@ -205,6 +207,7 @@ struct SettingRow<Control: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(minHeight: 36)
+        .whatsNewMarker(title)
         .help(help ?? "")
     }
 }

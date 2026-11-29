@@ -72,6 +72,7 @@ struct BugReportCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .whatsNewMarker("Report a bug")
             .disabled(preparing)
         }
     }

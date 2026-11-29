@@ -5,6 +5,7 @@ import AppKit
 /// while it's already running (a menu-bar app otherwise shows nothing at all when you open it).
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        _ = WhatsNew.shared   // Reads the saved settings before the app writes any
         FinderMenuRequests.install()   // Before launch finishes, so a link that started the app isn't missed
     }
 

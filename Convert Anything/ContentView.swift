@@ -157,7 +157,7 @@ struct ContentView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             FooterButton("Formats", symbol: "square.grid.2x2", help: "What can I convert?") { go(to: .formats) }
-            FooterButton("Settings", symbol: "gearshape") { go(to: .settings) }
+            FooterButton("Settings", symbol: "gearshape", dot: WhatsNew.shared.showsDot) { go(to: .settings) }
             Spacer(minLength: 0)
             FooterButton("Quit", symbol: "power", help: "Quit Convert Anything", shortcut: "q") {
                 NSApplication.shared.terminate(nil)
@@ -438,10 +438,12 @@ struct FooterButton: View {
     let symbol: String
     let help: String
     var shortcut: KeyEquivalent?
+    var dot = false
     let action: () -> Void
     @State private var hovering = false
 
-    init(_ title: String, symbol: String, help: String? = nil, shortcut: KeyEquivalent? = nil, action: @escaping () -> Void) {
+    init(_ title: String, symbol: String, help: String? = nil, shortcut: KeyEquivalent? = nil, dot: Bool = false, action: @escaping () -> Void) {
+        self.dot = dot
         self.title = title
         self.symbol = symbol
         self.help = help ?? title
@@ -457,6 +459,8 @@ struct FooterButton: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                 Text(title)
+                // Something new in the page: a small dot, no words.
+                if dot { Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityHidden(true) }
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
