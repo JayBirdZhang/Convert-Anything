@@ -88,12 +88,12 @@ import UserNotifications
 }
 
 /// What happens to the original file after a conversion.
+/// (1.5 and earlier also had "Move to Trash"; that setting now means `backup`, which keeps the Trash clear.)
 enum OriginalsMode: String, CaseIterable {
-    case trash, backup, keep, delete
+    case backup, keep, delete
 
     var title: String {
         switch self {
-        case .trash: "Move to Trash"
         case .backup: "Keep privately"
         case .keep: "Keep next to the new file"
         case .delete: "Delete"
@@ -207,7 +207,7 @@ enum OriginalsMode: String, CaseIterable {
         watchedFolders = defaults.stringArray(forKey: Keys.watchedFolders) ?? defaultFolders
         isWatching = !defaults.bool(forKey: Keys.paused)
         let oldTrashSetting = defaults.object(forKey: Keys.trashOriginals) as? Bool
-        originals = defaults.string(forKey: Keys.originals).flatMap(OriginalsMode.init) ?? (oldTrashSetting == false ? .delete : .trash)
+        originals = defaults.string(forKey: Keys.originals).flatMap(OriginalsMode.init) ?? (oldTrashSetting == false ? .delete : .backup)
         let days = defaults.integer(forKey: Keys.keepOriginalsDays)
         keepOriginalsDays = OriginalsBackup.durations.contains(days) ? days : 3
         quality = defaults.string(forKey: Keys.quality).flatMap(Quality.init) ?? .balanced
@@ -481,13 +481,6 @@ enum OriginalsMode: String, CaseIterable {
             }
 
             switch originals {
-            case .trash:
-                // Trash the original under its original name, so it's easy to recognize.
-                let backup = workDir.appending(path: job.originalURL.lastPathComponent)
-                try fileManager.moveItem(at: input, to: backup)
-                var trashed: NSURL?
-                try fileManager.trashItem(at: backup, resultingItemURL: &trashed)
-                job.originalInTrash = trashed as URL?
             case .backup:
                 job.originalInTrash = try OriginalsBackup.keep(input, named: job.originalURL.lastPathComponent)
                 job.keptAt = Date()
@@ -618,14 +611,11 @@ enum OriginalsMode: String, CaseIterable {
                     guard merged.write(to: combined) else { throw ConversionError.failed("Couldn't write the combined PDF.") }
                 }.value
             }
-            // The separate files go to the Trash. Selected PDFs that went in as they were are originals, so they follow the Originals setting.
+            // The separate files were only steps on the way, so they're deleted. Selected PDFs that went in as they
+            // were are originals, so they follow the Originals setting.
             for url in files {
                 let selected = batch.jobs.first { $0.alreadyPDF && $0.fileURL == url }
-                switch selected != nil ? originals : .trash {
-                case .trash:
-                    var trashed: NSURL?
-                    try? FileManager.default.trashItem(at: url, resultingItemURL: &trashed)
-                    selected?.originalInTrash = trashed as URL?   // So Undo can put it back
+                switch selected != nil ? originals : .delete {
                 case .backup:
                     selected?.originalInTrash = try? OriginalsBackup.keep(url, named: url.lastPathComponent)
                 case .delete: try? FileManager.default.removeItem(at: url)
@@ -777,7 +767,7 @@ enum OriginalsMode: String, CaseIterable {
                 throw ConversionError.failed("A file named \(job.originalURL.lastPathComponent) already exists.")
             }
             guard fileManager.fileExists(atPath: trashed.path) else {
-                throw ConversionError.failed("The original is no longer in the Trash.")
+                throw ConversionError.failed("The original can't be found anymore.")
             }
             guard fileManager.fileExists(atPath: result.path) else {
                 try fileManager.moveItem(at: trashed, to: job.originalURL)
