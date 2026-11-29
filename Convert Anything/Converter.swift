@@ -336,15 +336,8 @@ nonisolated enum ImageConversion {
             image = try image.flattenedOnWhite()
         }
 
-        var metadata = properties
-        metadata[kCGImagePropertyOrientation] = 1
-        if var tiff = metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-            tiff[kCGImagePropertyTIFFOrientation] = 1
-            metadata[kCGImagePropertyTIFFDictionary] = tiff
-        }
+        var metadata = PhotoMetadata.carried(properties, image: image)
         metadata[kCGImageDestinationLossyCompressionQuality] = quality.imageQuality
-        metadata[kCGImagePropertyPixelWidth] = nil
-        metadata[kCGImagePropertyPixelHeight] = nil
         try write(image, to: output, format: format, properties: metadata)
     }
 

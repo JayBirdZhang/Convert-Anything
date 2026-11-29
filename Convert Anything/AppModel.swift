@@ -337,6 +337,7 @@ enum OriginalsMode: String, CaseIterable {
             // Work on a private copy (an instant clone on APFS) so the user's file is untouched until the end.
             let input = workDir.appending(path: "input.\(job.from.rawValue)")
             try fileManager.copyItem(at: job.fileURL, to: input)
+            let dates = OriginalDates(of: job.fileURL)   // The result keeps them, whatever its format
 
             let request = Converter.Request(
                 input: input, from: job.from, to: job.to, workDir: workDir,
@@ -382,10 +383,12 @@ enum OriginalsMode: String, CaseIterable {
                 try fileManager.removeItem(at: job.fileURL)
                 job.resultURL = folder
                 job.pageCount = try fileManager.contentsOfDirectory(atPath: folder.path).count
+                dates.apply(to: folder)
             } else {
                 // Write the new contents into the renamed file itself rather than swapping in a new file,
                 // so it stays the same file to Finder (keeping its tags and Finder's ⌘Z for the rename).
                 try overwrite(job.fileURL, with: output)
+                dates.apply(to: job.fileURL)
                 job.resultURL = job.fileURL
                 if let trashed = job.originalInTrash {
                     undoStore.add(UndoRecord(converted: job.fileURL.path, original: job.originalURL.path,
