@@ -58,18 +58,21 @@ import UserNotifications
     var jobs: [Job] = []
     var lastAdded = Date()
     var summarized = false      // Its notification has been sent; later renames start a new batch
-    var combinedURL: URL?       // When a batch renamed to PDF was merged into one file
+    var combinedURL: URL?       // When a batch renamed to PDF or M4B was merged into one file
+    var joinProgress: Double?   // While an audiobook's parts are being joined into one, how far along it is
+    var joinTask: Task<Void, Error>?
 
     init(folder: URL, to: Format) {
         self.folder = folder
         self.to = to
     }
 
-    var isActive: Bool { jobs.contains(where: \.isActive) }
+    var isActive: Bool { joinProgress != nil || jobs.contains(where: \.isActive) }
     var finishedCount: Int { jobs.count(where: { !$0.isActive }) }
 
     /// Fraction of the batch's work that's done, counting each file's own progress.
     var progress: Double {
+        if let joinProgress { return joinProgress }
         guard !jobs.isEmpty else { return 0 }
         let total = jobs.reduce(0.0) { sum, job in
             switch job.state {
@@ -119,6 +122,9 @@ enum OriginalsMode: String, CaseIterable {
     }
     var combinePDFs: Bool {
         didSet { defaults.set(combinePDFs, forKey: Keys.combinePDFs) }
+    }
+    var combineAudiobooks: Bool {
+        didSet { defaults.set(combineAudiobooks, forKey: Keys.combineAudiobooks) }
     }
     var showNotifications: Bool {
         didSet { defaults.set(showNotifications, forKey: Keys.notifications) }
@@ -191,6 +197,7 @@ enum OriginalsMode: String, CaseIterable {
         static let keepOriginalsDays = "keepOriginalsDays"
         static let quality = "quality"
         static let combinePDFs = "combinePDFs"
+        static let combineAudiobooks = "combineAudiobooks"
         static let notifications = "showNotifications"
         static let allPages = "exportAllPages"
         static let editableSlides = "editableSlides"
@@ -207,6 +214,7 @@ enum OriginalsMode: String, CaseIterable {
         keepOriginalsDays = OriginalsBackup.durations.contains(days) ? days : 3
         quality = defaults.string(forKey: Keys.quality).flatMap(Quality.init) ?? .balanced
         combinePDFs = defaults.object(forKey: Keys.combinePDFs) as? Bool ?? true
+        combineAudiobooks = defaults.object(forKey: Keys.combineAudiobooks) as? Bool ?? true
         showNotifications = defaults.object(forKey: Keys.notifications) as? Bool ?? true
         exportAllPages = defaults.object(forKey: Keys.allPages) as? Bool ?? true
         editableSlides = defaults.object(forKey: Keys.editableSlides) as? Bool ?? true
@@ -254,8 +262,8 @@ enum OriginalsMode: String, CaseIterable {
         // A text file renamed to .json is only fixing its extension when it really holds JSON.
         if newFormat == .json && oldFormat == .txt && Sniffer.looksLikeJSON(newURL) { return }
         guard let source = sourceFormat(of: newURL, oldFormat: oldFormat) else { return }
-        // Already in the new format: the rename just fixed a wrong extension.
-        guard source != newFormat else { return }
+        // Already in the new format: the rename just fixed a wrong extension. (An audiobook is an M4A file too.)
+        guard source != newFormat, !(source == .m4b && newFormat == .m4a) else { return }
 
         let job = Job(originalURL: oldURL, fileURL: newURL, from: source, to: newFormat)
         let folder = newURL.deletingLastPathComponent()
@@ -470,36 +478,59 @@ enum OriginalsMode: String, CaseIterable {
             guard !batch.isActive, !batch.summarized,
                   Date().timeIntervalSince(batch.lastAdded) >= Self.batchWindow else { return }
             batch.summarized = true
-            if combinePDFs, batch.to == .pdf { await combine(batch) }
+            if (combineAudiobooks && batch.to == .m4b) || (combinePDFs && batch.to == .pdf) { await combine(batch) }
             summarize(batch)
             feedback.batchFinished(converted: batch.jobs.count { $0.state == .done })
         }
     }
 
-    /// Merges a batch's new PDFs (in name order) into one "Combined.pdf" and trashes the separate ones.
+    /// Merges a batch's new PDFs (in name order) into one "Combined.pdf", or its new audiobooks into one book
+    /// named after their album, a chapter each, and trashes the separate ones.
     private func combine(_ batch: Batch) async {
-        let pdfs = batch.jobs.filter { $0.state == .done }.compactMap(\.resultURL)
-            .filter { $0.pathExtension.lowercased() == "pdf" }
+        let files = batch.jobs.filter { $0.state == .done }.compactMap(\.resultURL)
+            .filter { $0.pathExtension.lowercased() == batch.to.rawValue }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        guard pdfs.count > 1 else { return }
-        let combined = uniqueFileURL(batch.folder.appending(path: "Combined.pdf"))
+        guard files.count > 1 else { return }
+        var name = "Combined"
+        if batch.to == .m4b, let album = await Audiobook.album(of: files) {
+            name = album.replacing(/[\/:]/, with: "-").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            if name.isEmpty { name = "Combined" }
+        }
+        let combined = uniqueFileURL(batch.folder.appending(path: "\(name).\(batch.to.rawValue)"))
         do {
-            try await Task.detached(priority: .utility) {
-                let merged = PDFDocument()
-                for url in pdfs {
-                    guard let document = PDFDocument(url: url) else { continue }
-                    for index in 0..<document.pageCount {
-                        if let page = document.page(at: index) { merged.insert(page, at: merged.pageCount) }
+            if batch.to == .m4b {
+                // Cancelling the batch now stops the join; the separate books stay.
+                batch.joinProgress = 0
+                updatePulse()
+                defer { batch.joinProgress = nil; batch.joinTask = nil; updatePulse() }
+                let quality = quality
+                let task = Task {
+                    try await Audiobook.combine(files, into: combined, title: name, quality: quality) { progress in
+                        Task { @MainActor in if batch.joinProgress != nil { batch.joinProgress = progress } }
                     }
                 }
-                guard merged.write(to: combined) else { throw ConversionError.failed("Couldn't write the combined PDF.") }
-            }.value
-            for url in pdfs { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+                batch.joinTask = task
+                try await task.value
+            } else {
+                try await Task.detached(priority: .utility) {
+                    let merged = PDFDocument()
+                    for url in files {
+                        guard let document = PDFDocument(url: url) else { continue }
+                        for index in 0..<document.pageCount {
+                            if let page = document.page(at: index) { merged.insert(page, at: merged.pageCount) }
+                        }
+                    }
+                    guard merged.write(to: combined) else { throw ConversionError.failed("Couldn't write the combined PDF.") }
+                }.value
+            }
+            for url in files { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             batch.jobs.forEach { undoStore.remove(converted: $0.fileURL.path) }
-            batch.jobs.filter { $0.resultURL.map(pdfs.contains) == true }.forEach { $0.combinedInto = combined }
+            batch.jobs.filter { $0.resultURL.map(files.contains) == true }.forEach { $0.combinedInto = combined }
             batch.combinedURL = combined
+        } catch ConversionError.cancelled {
+            log.notice("Joining the audiobook was cancelled")
         } catch {
-            log.error("Combining PDFs failed: \(error.localizedDescription, privacy: .public)")
+            log.error("Combining \(batch.to.rawValue, privacy: .public) files failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -677,6 +708,7 @@ enum OriginalsMode: String, CaseIterable {
     }
 
     func cancel(_ batch: Batch) {
+        batch.joinTask?.cancel()
         batch.jobs.filter(\.isActive).forEach { $0.task?.cancel() }
     }
 
