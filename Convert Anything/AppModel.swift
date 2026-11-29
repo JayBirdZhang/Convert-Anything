@@ -197,8 +197,19 @@ enum OriginalsMode: String, CaseIterable {
         launchAtLogin = SMAppService.mainApp.status == .enabled
 
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: Self.undoableCategory,
+                                   actions: [UNNotificationAction(identifier: NotificationDelegate.undoAction, title: "Undo")],
+                                   intentIdentifiers: []),
+        ])
+        notificationDelegate.onUndo = { [weak self] id in
+            guard let self, let batch = batches.first(where: { $0.id == id }) else { return }
+            undoAll(batch)
+        }
         watcher.onRename = { [weak self] from, to in self?.handleRename(from: from, to: to) }
-        FinderMenuRequests.handler = { [weak self] request in self?.convert(request) }
+        FinderMenuRequests.handler = { [weak self] request in self?.handle(request) }
+        FinderMenuRequests.publish(undoable: [], always: true)   // A Finder menu still holding a list from before the app restarted
+        watchUndoable()
         IWork.needsAttention = { [weak self] title, body in
             Task { @MainActor [weak self] in self?.notify(title, body: body, important: true) }
         }
@@ -278,17 +289,24 @@ enum OriginalsMode: String, CaseIterable {
     ///
     /// Plain "PDF" gives one PDF per file. "Combine into One PDF" merges them into one whatever the Combine
     /// PDFs setting says, taking selected PDFs as they are; it goes in the first file's folder.
-    func convert(_ request: FinderMenuRequests.Request) {
-        let combine = request.choice == .combine
+    func handle(_ request: FinderMenuRequests.Request) {
+        switch request.action {
+        case .convert(let choice): convert(request.files, choice: choice)
+        case .undo: undo(files: request.files)
+        }
+    }
+
+    private func convert(_ files: [URL], choice: MenuPlan.Choice) {
+        let combine = choice == .combine
         let target: Format
-        switch request.choice {
+        switch choice {
         case .format(let format): target = format
         case .combine: target = .pdf
         }
         let fileManager = FileManager.default
         var made: [URL: Batch] = [:]
         func batch(for file: URL) -> Batch {
-            let folder = (combine ? request.files[0] : file).deletingLastPathComponent()
+            let folder = (combine ? files[0] : file).deletingLastPathComponent()
             if let batch = made[folder] { return batch }
             let batch = newBatch(folder: folder, to: target)
             batch.combine = combine
@@ -296,7 +314,7 @@ enum OriginalsMode: String, CaseIterable {
             return batch
         }
 
-        for file in request.files {
+        for file in files {
             guard let oldFormat = Format(fileExtension: file.pathExtension), fileManager.fileExists(atPath: file.path) else { continue }
             if combine && oldFormat == .pdf {
                 let job = Job(originalURL: file, fileURL: file, from: .pdf, to: .pdf)
@@ -560,7 +578,7 @@ enum OriginalsMode: String, CaseIterable {
             if job.state == .done, let result = job.resultURL {
                 let detail = job.pageCount.map { " · \($0) \(job.to.kind == .image ? "images" : "files")" } ?? ""
                 notify("Converted \(result.lastPathComponent)", body: "\(job.from.displayName) → \(job.to.displayName)\(detail)",
-                       reveal: [result])
+                       reveal: [result], undo: batch)
             } else if let (job, message) = failed.first {
                 notify("Couldn't convert \(job.originalURL.lastPathComponent)", body: message)
             }
@@ -571,18 +589,18 @@ enum OriginalsMode: String, CaseIterable {
         if let combined = batch.combinedURL {
             let skipped = failed.isEmpty ? "" : " · \(failed.count) couldn't be converted"
             notify("Combined \(done.count) files into \(combined.lastPathComponent)", body: "In \(batch.folder.lastPathComponent)\(skipped)",
-                   reveal: [combined])
+                   reveal: [combined], undo: batch)
         } else if failed.isEmpty {
             guard !done.isEmpty else { return }   // Everything was cancelled
             notify("Converted \(done.count) files to \(target)", body: "In \(batch.folder.lastPathComponent)",
-                   reveal: done.compactMap(\.resultURL))
+                   reveal: done.compactMap(\.resultURL), undo: batch)
         } else if done.isEmpty {
             notify("Couldn't convert \(failed.count) files to \(target)", body: failed[0].1)
         } else {
             let names = failed.prefix(3).map { $0.0.originalURL.lastPathComponent }.joined(separator: ", ")
             let more = failed.count > 3 ? " and \(failed.count - 3) more" : ""
             notify("Converted \(done.count) of \(done.count + failed.count) files to \(target)",
-                   body: "Not converted: \(names)\(more)", reveal: done.compactMap(\.resultURL))
+                   body: "Not converted: \(names)\(more)", reveal: done.compactMap(\.resultURL), undo: batch)
         }
     }
 
@@ -615,6 +633,49 @@ enum OriginalsMode: String, CaseIterable {
     }
 
     /// Trashes the converted file (or folder of images) and brings the original back from the Trash.
+    /// Finder's "Undo Conversion": undoes the conversions whose results these are, the same as the Undo
+    /// button in Recent. A combined PDF undoes its whole batch.
+    func undo(files: [URL]) {
+        let keys = Set(files.map(FinderMenuLink.key))
+        var found = false
+        for batch in batches {
+            if let combined = batch.combinedURL, keys.contains(FinderMenuLink.key(combined)) {
+                undoAll(batch)
+                found = true
+                continue
+            }
+            for job in batch.jobs where job.state == .done && job.canUndo && job.combinedInto == nil {
+                if let result = job.resultURL, keys.contains(FinderMenuLink.key(result)) { undo(job); found = true }
+            }
+        }
+        // The menu can be a step behind, for example when the app was quit since.
+        if !found { notify("Couldn't undo", body: "Convert Anything no longer has the original of \(files[0].lastPathComponent).", important: true) }
+    }
+
+    /// Converted files (or folders of pages, or combined PDFs) whose conversion can still be undone.
+    var undoableResults: [URL] {
+        batches.flatMap { batch -> [URL] in
+            if let combined = batch.combinedURL { return [combined] }
+            return batch.jobs.filter { $0.state == .done && $0.canUndo && $0.combinedInto == nil }.compactMap(\.resultURL)
+        }
+    }
+
+    /// Keeps Finder's "Undo Conversion" items in step with what can be undone.
+    private func publishUndoable() {
+        FinderMenuRequests.publish(undoable: undoableResults)
+    }
+
+    /// Publishes again whenever anything `undoableResults` depends on changes (a conversion finishing, an undo,
+    /// the history being trimmed), so no code path has to remember to.
+    private func watchUndoable() {
+        withObservationTracking { _ = undoableResults } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.publishUndoable()
+                self?.watchUndoable()
+            }
+        }
+    }
+
     func undo(_ job: Job) {
         guard job.state == .done, job.originalInTrash != nil || job.keptOriginal != nil,
               !undoing.contains(ObjectIdentifier(job)) else { return }
@@ -772,8 +833,11 @@ enum OriginalsMode: String, CaseIterable {
 
     // MARK: Notifications
 
+    private static let undoableCategory = "undoable"
+
     /// `important` notifications (an app is waiting for you) are shown even with "Notify when conversions finish" off.
-    private func notify(_ title: String, body: String, reveal: [URL] = [], important: Bool = false) {
+    /// With `undo`, the notification has an Undo button for that batch, when it can be undone (not with Originals set to Delete).
+    private func notify(_ title: String, body: String, reveal: [URL] = [], undo batch: Batch? = nil, important: Bool = false) {
         guard showNotifications || important else { return }
         let center = UNUserNotificationCenter.current()
         if !askedForNotifications {
@@ -783,19 +847,32 @@ enum OriginalsMode: String, CaseIterable {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if !reveal.isEmpty { content.userInfo = ["reveal": reveal.map(\.path)] }
+        if !reveal.isEmpty { content.userInfo["reveal"] = reveal.map(\.path) }
+        if let batch, batch.jobs.contains(where: { $0.state == .done && $0.canUndo }) {
+            content.categoryIdentifier = Self.undoableCategory
+            content.userInfo["batch"] = batch.id.uuidString
+        }
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }
 
-/// Shows banners even while the app's menu is open, and opens the file in Finder when one is clicked.
+/// Shows banners even while the app's menu is open, opens the file in Finder when one is clicked, and undoes the
+/// conversion from its Undo button.
 final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    nonisolated static let undoAction = "undo"
+    var onUndo: ((UUID) -> Void)?
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
         async -> UNNotificationPresentationOptions {
         [.banner, .list]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.actionIdentifier == Self.undoAction {
+            guard let id = (response.notification.request.content.userInfo["batch"] as? String).flatMap(UUID.init) else { return }
+            await MainActor.run { onUndo?(id) }
+            return
+        }
         guard let paths = response.notification.request.content.userInfo["reveal"] as? [String] else { return }
         await FinderReveal.show(paths.map { URL(fileURLWithPath: $0) })
     }

@@ -79,14 +79,19 @@ struct MenuPlan: Equatable {
         default: break
         }
 
-        // Top part: the remembered choice, then the likely ones, filled up by how common formats are.
+        // Top part: the remembered choice, then the hand-picked likely ones. It isn't topped up with other formats:
+        // a CSV's "PNG" next to a "Pages as Images" group would be the same thing in two places. Only a mix of
+        // files whose likely ones they don't share falls back to the most common formats they do.
         var ordered: [Format] = []
         for format in preferred(for: main) + Format.popularity + Format.allCases where common.contains(format) && !ordered.contains(format) {
             ordered.append(format)
         }
         var top: [Choice] = []
         if let last { top.append(last) }
-        for format in ordered where top.count < likelyCount && !top.contains(.format(format)) { top.append(.format(format)) }
+        for format in preferred(for: main) where common.contains(format) && top.count < likelyCount && !top.contains(.format(format)) {
+            top.append(.format(format))
+        }
+        if top.isEmpty { top = ordered.prefix(likelyCount).map(Choice.format) }
         if canCombine && !top.contains(.combine) { top.append(.combine) }
         // A name like "Transcript" or "Word (Text from Image)" is only used when it's true of every selected file.
         let distinct = Array(Set(sources))
@@ -104,7 +109,9 @@ struct MenuPlan: Equatable {
         let rest = ordered.filter { !top.contains(.format($0)) }
         var groups: [(title: String?, formats: [Format])] = []
         for format in rest {
-            let name = group(from: main, to: format)
+            // Like names, a group's name has to be true of every file; otherwise it's just the kind ("Documents").
+            let names = Set(distinct.map { group(from: $0, to: format) })
+            let name = names.count == 1 ? names.first! : kindName(format.kind)
             if let name, let index = groups.firstIndex(where: { $0.title == name }) {
                 groups[index].formats.append(format)
             } else {
@@ -112,9 +119,9 @@ struct MenuPlan: Equatable {
             }
         }
         // More of the same kind first ("More Images" for a photo), then the rest in order of how common they are.
-        let sameKind = groups.filter { $0.formats.first?.kind == main.kind && $0.title?.hasPrefix("More ") == true }
+        let sameKind = groups.filter { $0.formats.first?.kind == main.kind && ($0.title?.hasPrefix("More ") == true || $0.title == kindName(main.kind)) }
         groups = sameKind + groups.filter { g in !sameKind.contains { $0.title == g.title } }
-        if !groups.isEmpty { plan.entries.append(.separator) }
+        if !groups.isEmpty && !plan.entries.isEmpty { plan.entries.append(.separator) }
         for group in groups {
             if let name = group.title, group.formats.count > 1 {
                 plan.entries.append(.group(name, group.formats.map { (groupedName($0), .format($0)) }))
@@ -166,6 +173,16 @@ struct MenuPlan: Equatable {
         }
     }
 
+    static func kindName(_ kind: Format.Kind) -> String {
+        switch kind {
+        case .image: "Images"
+        case .document: "Documents"
+        case .spreadsheet: "Spreadsheets"
+        case .audio: "Audio"
+        case .video: "Video"
+        }
+    }
+
     /// A row's name, which says what you get when that's not obvious from the format.
     static func title(for choice: Choice, from: Format) -> String {
         guard case .format(let to) = choice else { return "Combine into One PDF" }
@@ -175,6 +192,7 @@ struct MenuPlan: Equatable {
         default: break
         }
         if from.kind == .video && to.kind == .audio { return "\(to.displayName) (Audio Only)" }
+        if to.kind == .image, group(from: from, to: to) == "Pages as Images" { return "\(to.displayName) (Pages as Images)" }
         return itemTitle(to, from: from)
     }
 

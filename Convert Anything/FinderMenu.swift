@@ -3,15 +3,16 @@ import FinderSync
 import OSLog
 import Security
 
-/// Requests from Finder's "Convert to ▸" menu (the Finder Menu extension). The extension sends a link,
-/// convertanything://convert?to=docx&file=/path&file=/path (or to=combine), which also starts the app.
+/// Requests from Finder's "Convert to ▸" and "Undo Conversion" menu items (the Finder Menu extension). The
+/// extension sends a link (FinderMenuLink.swift), which also starts the app.
 ///
 /// Any app or web page can open a link, and a conversion moves or deletes the original, so a link is only
 /// acted on when the process that sent it is this app's own extension, checked by its code signature.
 enum FinderMenuRequests {
     struct Request {
+        enum Action { case convert(MenuPlan.Choice), undo }
         let files: [URL]
-        let choice: MenuPlan.Choice
+        let action: Action
     }
 
     /// Set by AppModel. Requests that arrive before it's set (the link that started the app) wait for it.
@@ -31,6 +32,23 @@ enum FinderMenuRequests {
         NSAppleEventManager.shared().setEventHandler(
             Receiver.shared, andSelector: #selector(Receiver.handle(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+        DistributedNotificationCenter.default().addObserver(forName: FinderMenuLink.askUndoableNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { publish(undoable: lastUndoable, always: true) }
+        }
+    }
+
+    private static var lastUndoable: [URL] = []
+
+    /// Tells the extension which files can be undone, so it shows "Undo Conversion" on them. It's a broadcast
+    /// (the sandboxed extension can't be reached any other way), so it's only the paths of converted files.
+    static func publish(undoable files: [URL], always: Bool = false) {
+        let paths = files.map(FinderMenuLink.key).sorted()
+        // Progress ticks change what the list is worked out from, not the list: only send real changes.
+        guard always || paths != lastUndoable.map(FinderMenuLink.key).sorted() else { return }
+        lastUndoable = files
+        guard let data = try? JSONEncoder().encode(paths), let json = String(data: data, encoding: .utf8) else { return }
+        DistributedNotificationCenter.default().postNotificationName(FinderMenuLink.undoableNotification, object: json,
+                                                                     userInfo: nil, deliverImmediately: true)
     }
 
     /// Whether Finder shows the menu. It's off until it's turned on in System Settings.
@@ -41,7 +59,8 @@ enum FinderMenuRequests {
 
     fileprivate static func received(_ event: NSAppleEventDescriptor) {
         guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-              let link = URLComponents(string: text), link.scheme == "convertanything", link.host == "convert" else { return }
+              let link = URLComponents(string: text), link.scheme == FinderMenuLink.scheme,
+              link.host == FinderMenuLink.convertHost || link.host == FinderMenuLink.undoHost else { return }
         guard sentByOwnExtension(event) else {
             let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value ?? -1
             log.error("Ignored a convert link that didn't come from the Finder menu (sender pid \(pid))")
@@ -49,11 +68,17 @@ enum FinderMenuRequests {
         }
         let items = link.queryItems ?? []
         let files = items.filter { $0.name == "file" }.compactMap(\.value).map { URL(fileURLWithPath: $0) }
-        guard let choice = items.first(where: { $0.name == "to" })?.value.flatMap(MenuPlan.Choice.init(value:)), !files.isEmpty else {
-            log.error("Ignored a convert link without files or a format")
+        let action: Request.Action
+        if link.host == FinderMenuLink.undoHost {
+            action = .undo
+        } else if let choice = items.first(where: { $0.name == "to" })?.value.flatMap(MenuPlan.Choice.init(value:)) {
+            action = .convert(choice)
+        } else {
+            log.error("Ignored a convert link without a format")
             return
         }
-        let request = Request(files: files, choice: choice)
+        guard !files.isEmpty else { return }
+        let request = Request(files: files, action: action)
         if let handler { handler(request) } else { pending.append(request) }
     }
 
