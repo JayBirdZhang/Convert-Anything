@@ -58,7 +58,7 @@ import UserNotifications
     var lastAdded = Date()
     var summarized = false      // Its notification has been sent; later renames start a new batch
     var combinedURL: URL?       // When a batch renamed to PDF was merged into one file
-    var combine: Bool?          // From Finder's menu: whether to merge its PDFs, whatever the Combine PDFs setting says
+    var combine: Bool?          // Set only for Finder-menu batches: whether to merge its PDFs, whatever the setting says
 
     init(folder: URL, to: Format) {
         self.folder = folder
@@ -518,11 +518,14 @@ enum OriginalsMode: String, CaseIterable {
     /// are arriving for it.
     private func summarizeWhenFinished(_ batch: Batch) {
         guard !batch.isActive, !batch.summarized else { return }
+        // Renames trickle in, so a batch waits a moment for more before it's summed up. Finder's menu hands
+        // over all its files at once, so there's nothing to wait for.
+        let window = batch.combine == nil ? Self.batchWindow : 0
         Task {
-            let wait = batch.lastAdded.addingTimeInterval(Self.batchWindow).timeIntervalSinceNow
+            let wait = batch.lastAdded.addingTimeInterval(window).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !batch.isActive, !batch.summarized,
-                  Date().timeIntervalSince(batch.lastAdded) >= Self.batchWindow else { return }
+                  Date().timeIntervalSince(batch.lastAdded) >= window else { return }
             batch.summarized = true
             if batch.combine ?? combinePDFs, batch.to == .pdf { await combine(batch) }
             summarize(batch)
