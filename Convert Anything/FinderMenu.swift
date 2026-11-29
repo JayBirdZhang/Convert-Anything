@@ -52,7 +52,10 @@ enum FinderMenuRequests {
     }
 
     /// Whether Finder shows the menu. It's off until it's turned on in System Settings.
-    static var isEnabled: Bool { FIFinderSyncController.isExtensionEnabled }
+    static var isEnabled: Bool { checkEnabled() }
+
+    /// The same check, callable off the main thread, which is where the menu's note makes it.
+    nonisolated static func checkEnabled() -> Bool { FIFinderSyncController.isExtensionEnabled }
 
     /// System Settings' list of Finder extensions, where the menu is turned on.
     static func openSettings() { FIFinderSyncController.showExtensionManagementInterface() }

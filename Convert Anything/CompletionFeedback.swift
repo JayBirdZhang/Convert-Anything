@@ -4,13 +4,16 @@ import SwiftUI
 import UserNotifications
 
 /// Quiet signs that conversions finished: a checkmark (or an exclamation mark) in the menu-bar icon, and a
-/// note in the menu when notifications are off, so people who never see banners still know.
+/// note in the menu when notifications are off, so people who never see banners still know. The same note,
+/// snoozed the same way, also points out Finder's Convert to menu when it's off; one note at a time.
 @Observable final class CompletionFeedback {
     enum Outcome { case succeeded, failed }
     /// What the idle menu-bar icon shows instead of the prism, if anything.
     private(set) var outcome: Outcome?
     /// The menu shows "Notifications are off" while this is true.
     private(set) var showsNotificationNote = false
+    /// The menu shows "Finder's Convert to menu is off" while this is true. Never together with the one above.
+    private(set) var showsFinderNote = false
 
     /// When the icon last showed a result; only conversions started after it count toward the next one.
     @ObservationIgnored private(set) var lastReported = Date.distantPast
@@ -23,6 +26,9 @@ import UserNotifications
         static let conversions = "completedConversions"   // Counts up to `noteAfter`, then stops being written
         static let snoozedUntil = "notificationNoteSnoozedUntil"
         static let dismissals = "notificationNoteDismissals"
+        static let finderSnoozedUntil = "finderNoteSnoozedUntil"
+        static let finderDismissals = "finderNoteDismissals"
+        static let debugFinderMenu = "debugFinderMenu"       // Debug builds only: on or off
         static let notifyWhenDone = "showNotifications"     // AppModel's "Notify when done" setting
         static let debugStatus = "debugNotificationStatus" // Debug builds only: denied, notDetermined or authorized
     }
@@ -97,21 +103,64 @@ import UserNotifications
     }
 
     func notNow() {
-        defaults.set(defaults.integer(forKey: Keys.dismissals) + 1, forKey: Keys.dismissals)
-        defaults.set(Date().addingTimeInterval(Self.snooze).timeIntervalSinceReferenceDate, forKey: Keys.snoozedUntil)
+        snooze(Keys.dismissals, Keys.snoozedUntil)
         showsNotificationNote = false
     }
 
-    /// Cheap checks first; asks the notification center only once the note could actually show.
+    func turnOnFinderMenu() {
+        FinderMenuRequests.openSettings()
+        showsFinderNote = false
+    }
+
+    func notNowFinderMenu() {
+        snooze(Keys.finderDismissals, Keys.finderSnoozedUntil)
+        showsFinderNote = false
+    }
+
+    /// "Not now" hides a note for a week; the third time, for good.
+    private func snooze(_ dismissals: String, _ snoozedUntil: String) {
+        defaults.set(defaults.integer(forKey: dismissals) + 1, forKey: dismissals)
+        defaults.set(Date().addingTimeInterval(Self.snooze).timeIntervalSinceReferenceDate, forKey: snoozedUntil)
+    }
+
+    private func isSnoozed(_ dismissals: String, _ snoozedUntil: String) -> Bool {
+        defaults.integer(forKey: dismissals) >= Self.maxDismissals
+            || Date().timeIntervalSinceReferenceDate < defaults.double(forKey: snoozedUntil)
+    }
+
+    /// Cheap checks first; asks the system only once a note could actually show. Notifications come first, and
+    /// the Finder one waits its turn. Only when the menu opens or a batch finishes, never on a timer.
     private func refreshNote() {
-        guard defaults.integer(forKey: Keys.dismissals) < Self.maxDismissals,
-              Date().timeIntervalSinceReferenceDate >= defaults.double(forKey: Keys.snoozedUntil),
-              defaults.object(forKey: Keys.notifyWhenDone) as? Bool ?? true,
-              defaults.integer(forKey: Keys.conversions) >= Self.noteAfter else {
+        guard defaults.integer(forKey: Keys.conversions) >= Self.noteAfter else {
             showsNotificationNote = false
+            showsFinderNote = false
             return
         }
-        Task { await update(to: Self.currentStatus()) }
+        let notifications = !isSnoozed(Keys.dismissals, Keys.snoozedUntil)
+            && defaults.object(forKey: Keys.notifyWhenDone) as? Bool ?? true
+        let finder = !isSnoozed(Keys.finderDismissals, Keys.finderSnoozedUntil)
+        guard notifications || finder else {
+            showsNotificationNote = false
+            showsFinderNote = false
+            return
+        }
+        Task {
+            if notifications { update(to: await Self.currentStatus()) } else { showsNotificationNote = false }
+            let shows = finder && !showsNotificationNote
+            showsFinderNote = shows ? !(await Self.finderMenuIsOn()) : false
+        }
+    }
+
+    /// Asked off the main thread, so a slow answer from the system can't stall the menu.
+    private static func finderMenuIsOn() async -> Bool {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: Keys.debugFinderMenu) {
+        case "off": return false
+        case "on": return true
+        default: break
+        }
+        #endif
+        return await Task.detached(priority: .utility) { FinderMenuRequests.checkEnabled() }.value
     }
 
     private func update(to status: UNAuthorizationStatus) {
@@ -185,20 +234,29 @@ enum DoneIcon {
     }()
 }
 
-/// One quiet line in the menu when banners can't appear: "Notifications are off · Turn On · Not now".
+/// One quiet line in the menu: "Notifications are off · Turn On · Not now", or the same for Finder's menu.
 struct NotificationNote: View {
     let feedback: CompletionFeedback
 
     var body: some View {
         if feedback.showsNotificationNote {
+            note("bell.slash", "Notifications are off", turnOn: feedback.turnOn, notNow: feedback.notNow)
+        } else if feedback.showsFinderNote {
+            note("contextualmenu.and.cursorarrow", "Finder's Convert to menu is off",
+                 turnOn: feedback.turnOnFinderMenu, notNow: feedback.notNowFinderMenu)
+        }
+    }
+
+    private func note(_ symbol: String, _ text: String, turnOn: @escaping () -> Void, notNow: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
             Divider().padding(.horizontal, 16)
             HStack(spacing: 6) {
-                Image(systemName: "bell.slash").foregroundStyle(.secondary)
-                Text("Notifications are off").foregroundStyle(.secondary)
+                Image(systemName: symbol).foregroundStyle(.secondary)
+                Text(text).foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Button("Turn On") { feedback.turnOn() }
+                Button("Turn On", action: turnOn)
                 Text("·").foregroundStyle(.tertiary)
-                Button("Not now") { feedback.notNow() }.foregroundStyle(.secondary)
+                Button("Not now", action: notNow).foregroundStyle(.secondary)
             }
             .font(.panelSmall)
             .buttonStyle(.borderless)
