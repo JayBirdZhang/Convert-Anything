@@ -63,7 +63,11 @@ final class WelcomePanel {
         }
 
         let content = WelcomeView(arrowX: arrowX, tail: arrowX == nil ? 0 : Self.tail,
-                                  folders: Self.watchedFolderNames()) { [weak self] in self?.close(animated: true) }
+                                  folders: Self.watchedFolderNames()) { [weak self] in
+            // Got It: the callout goes and the menu opens in its place, fading in as it always does.
+            self?.close(animated: true)
+            Self.openMenu()
+        }
             .frame(width: Self.width)
         let hosting = NSHostingView(rootView: content)
         let size = hosting.fittingSize
@@ -150,6 +154,28 @@ final class WelcomePanel {
                 })
             }
         })
+    }
+
+    /// Opens the menu as a click on its icon would. MenuBarExtra has no call for it. Up to macOS 26 its icon is an
+    /// ordinary button with an action, so clicking it in code works. From macOS 27 the button has no action and
+    /// AppKit opens the window itself, through a call it doesn't publish; it's used only if it's there, so the
+    /// worst case is that the menu doesn't open. Does nothing if the icon is hidden.
+    private static func openMenu() {
+        for window in NSApp.windows where window.className.contains("NSStatusBarWindow") && window.occlusionState.contains(.visible) {
+            guard window.responds(to: NSSelectorFromString("statusItem")),
+                  let item = window.value(forKey: "statusItem") as? NSStatusItem, let button = item.button else { continue }
+            NSApp.activate()   // As a click on the icon does, so the menu takes the keyboard and closes on a click away
+            if button.action != nil {
+                button.performClick(nil)
+            } else {
+                let begin = NSSelectorFromString("_beginExpandedInterfaceSession:")
+                guard item.responds(to: begin), let implementation = item.method(for: begin) else { return }
+                typealias Begin = @convention(c) (NSStatusItem, Selector, TimeInterval) -> Void
+                // The time of the click that would have opened it; a time before the menu last closed is ignored.
+                unsafeBitCast(implementation, to: Begin.self)(item, begin, .greatestFiniteMagnitude)
+            }
+            return
+        }
     }
 
     /// The menu-bar icon's frame on screen, or nil if it isn't showing (a full menu bar or the camera notch can hide it).
