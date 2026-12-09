@@ -179,51 +179,46 @@ private struct FinderMenuRow: View {
     }
 }
 
-/// A setting that's on or installed: says so, and offers the way to turn it off. Two looks for now, while
-/// they're compared (Debug builds: the `debugOnStateStyle` default, "text" or "button"):
-/// - "button", the default: a button reading "On ✓" that reads "Turn Off…" under the pointer, and does that.
-/// - "text": a green ✓ and "On", with a quiet "Turn Off…" beside it.
+/// A setting that's on or installed: a quiet "✓ On" that turns into the way to switch it off ("Turn Off…")
+/// under the pointer, and does that when pressed. The two labels crossfade with a slight slide and blur
+/// (a plain fade with Reduce Motion), and the control keeps the wider one's width so the row doesn't move.
 struct OnStateControl: View {
     let on: String
     let off: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        if Self.textStyle {
-            HStack(spacing: 2) {
-                (Text(Image(systemName: "checkmark")).foregroundStyle(.green) + Text(" " + on))
-                    .font(.system(size: 12))
-                    .padding(.trailing, 4)
-                Button(action: action) { controlText(off) }
-                    .buttonStyle(.glide)
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, -5)   // The highlight's inset, so the text lines up with the controls above
+        Button(action: action) {
+            // Both labels are always there, so the control is as wide as the wider one.
+            ZStack {
+                (Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .semibold)) + Text(" " + on).font(.system(size: 12)))
+                    .modifier(Swap(shown: !hovering, slide: reduceMotion ? 0 : -3))
+                controlText(off)
+                    .modifier(Swap(shown: hovering, slide: reduceMotion ? 0 : 3))
             }
-            .hoverGlideGroup()
-        } else {
-            // Both labels are always there, one hidden, so the button keeps the wider one's width.
-            Button(action: action) {
-                ZStack {
-                    (Text(on + " ") + Text(Image(systemName: "checkmark")).foregroundStyle(.green))
-                        .font(.system(size: 12))
-                        .opacity(hovering ? 0 : 1)
-                    controlText(off).opacity(hovering ? 1 : 0)
-                }
-            }
-            .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .accessibilityLabel(off)
-            .accessibilityValue(on)
         }
+        .buttonStyle(.glide)
+        .foregroundStyle(.secondary)
+        .padding(.trailing, -5)   // The highlight's inset, so the text lines up with the controls above
+        .onHover { hovering = $0 && isEnabled }
+        .animation(.easeInOut(duration: 0.22), value: hovering)
+        .accessibilityLabel(off)
+        .accessibilityValue(on)
     }
 
-    private static var textStyle: Bool {
-        #if DEBUG
-        UserDefaults.standard.string(forKey: "debugOnStateStyle") == "text"
-        #else
-        false
-        #endif
+    /// One of the two labels: fully there, or faded out, nudged to the side it leaves by and blurred.
+    private struct Swap: ViewModifier {
+        let shown: Bool
+        let slide: CGFloat
+        func body(content: Content) -> some View {
+            content
+                .opacity(shown ? 1 : 0)
+                .offset(y: shown ? 0 : slide)
+                .blur(radius: shown || slide == 0 ? 0 : 2)
+        }
     }
 }
 

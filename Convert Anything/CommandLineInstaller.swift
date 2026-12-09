@@ -119,7 +119,7 @@ struct CommandLineToolRow: View {
         SettingRow("Command-line tool", detail: detail, help: help) {
             Group {
                 if state == .installed {
-                    OnStateControl(on: "Installed", off: "Uninstall") { Task { await change(install: false) } }
+                    OnStateControl(on: "Installed", off: "Remove") { Task { await change(install: false) } }
                 } else {
                     Button { Task { await change(install: true) } } label: { controlText("Install…") }
                 }
@@ -145,7 +145,7 @@ struct CommandLineToolRow: View {
     }
 
     private var help: String {
-        state == .installed ? "“Uninstall” removes the command."
+        state == .installed ? "“Remove” removes the command."
             : "“Install…” adds the command to \(CommandLineInstaller.folder.path), a system folder, so macOS may ask for your password."
     }
 
