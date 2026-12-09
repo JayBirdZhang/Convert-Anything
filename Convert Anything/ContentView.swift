@@ -453,19 +453,28 @@ struct FooterButton: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
-                Text(title)
-                // Something new in the page: a small dot, no words.
-                if dot { NewDot() }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                    // Something new in the page: a small dot, no words.
+                    if dot { NewDot() }
+                }
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
             .contentShape(Rectangle())
-            .hoverGlide(hovering)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Style(hovering: hovering))
         .keyboardShortcut(shortcut.map { KeyboardShortcut($0) })
         .help(help)
         .onHover { hovering = $0 }
+    }
+
+    /// Plain, with the panel's highlight, which also shows while pressed (HoverGlide.swift).
+    private struct Style: ButtonStyle {
+        let hovering: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.hoverGlide(hovering, pressed: configuration.isPressed)
+        }
     }
 }
 

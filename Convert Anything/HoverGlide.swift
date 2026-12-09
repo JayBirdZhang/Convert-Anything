@@ -17,8 +17,10 @@ extension View {
 
     /// An item of the enclosing `hoverGlideGroup`. Outside a group it draws its own highlight while
     /// `fallback` is true, the way rows did before groups.
-    func hoverGlide(_ fallback: Bool = false, enabled: Bool = true, cornerRadius: CGFloat = 6) -> some View {
-        modifier(HoverGlideItem(fallback: fallback, enabled: enabled, cornerRadius: cornerRadius))
+    /// `pressed` shows the highlight whatever the pointer tracking says: a click straight after the menu opens
+    /// can come before the first hover, and the button should still light up under it.
+    func hoverGlide(_ fallback: Bool = false, pressed: Bool = false, enabled: Bool = true, cornerRadius: CGFloat = 6) -> some View {
+        modifier(HoverGlideItem(fallback: fallback, pressed: pressed, enabled: enabled, cornerRadius: cornerRadius))
     }
 
     /// The rounded highlight behind a row under the pointer, for a view that isn't in a group.
@@ -42,7 +44,7 @@ struct GlideButtonStyle: ButtonStyle {
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
-                .hoverGlide(hovering, enabled: isEnabled, cornerRadius: 5)
+                .hoverGlide(hovering, pressed: configuration.isPressed, enabled: isEnabled, cornerRadius: 5)
                 .onHover { hovering = $0 }
         }
     }
@@ -71,15 +73,8 @@ extension ButtonStyle where Self == GlideButtonStyle {
     @ObservationIgnored private var items: [UUID: (rect: CGRect, cornerRadius: CGFloat, enabled: Bool)] = [:]
     @ObservationIgnored private var hovered: UUID?
 
-    /// Quick enough to keep up with the pointer between rows. "jiggle" is being tried out: the same move with a
-    /// livelier overshoot, so the highlight wobbles a little as it lands. Read each time, so
-    /// `defaults write io.github.jaybirdzhang.ConvertAnything hoverMotion jiggle` (or `glide`) applies at once.
-    /// Remove the switch once one is chosen.
-    private static var glide: Animation {
-        UserDefaults.standard.string(forKey: "hoverMotion") == "jiggle"
-            ? .spring(duration: 0.22, bounce: 0.4)
-            : .spring(duration: 0.16, bounce: 0.1)
-    }
+    /// Speeds up and then clearly eases into place, quick enough to keep up with the pointer between rows.
+    private static let glide = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.22)
     private static let appear = Animation.easeOut(duration: 0.08)   // Fast, so it's there as soon as the pointer is
     private static let fade = Animation.easeOut(duration: 0.15)
 
@@ -93,6 +88,13 @@ extension ButtonStyle where Self == GlideButtonStyle {
     func remove(_ id: UUID) {
         items[id] = nil
         if id == hovered { pointer(at: nil) }
+    }
+
+    /// An item is being pressed: it's under the pointer, whatever the hover tracking has reported so far.
+    func press(_ id: UUID) {
+        guard id != hovered, items[id]?.enabled == true else { return }
+        hovered = id
+        show(id)
     }
 
     /// The pointer moved to `point` in the group's space, or left it (nil).
@@ -196,6 +198,7 @@ private struct Highlights: View {
 
 private struct HoverGlideItem: ViewModifier {
     let fallback: Bool
+    let pressed: Bool
     let enabled: Bool
     let cornerRadius: CGFloat
     @Environment(\.hoverGlide) private var glide
@@ -208,9 +211,10 @@ private struct HoverGlideItem: ViewModifier {
                     glide.update(id, rect: $0, cornerRadius: cornerRadius, enabled: enabled)
                 }
                 .onChange(of: enabled) { glide.update(id, cornerRadius: cornerRadius, enabled: enabled) }
+                .onChange(of: pressed) { if pressed { glide.press(id) } }
                 .onDisappear { glide.remove(id) }
         } else {
-            content.hoverHighlight(fallback && enabled, cornerRadius: cornerRadius)
+            content.hoverHighlight((fallback || pressed) && enabled, cornerRadius: cornerRadius)
         }
     }
 }

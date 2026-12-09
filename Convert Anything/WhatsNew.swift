@@ -66,9 +66,17 @@ import SwiftUI
 
 /// Something new: a small accent dot, no words. It follows the label it marks, centred on its line: the
 /// Settings button in the menu, and each new setting's title.
+/// Put it after a text in an HStack aligned on `.firstTextBaseline`, so it sits level with that text.
 struct NewDot: View {
+    /// How far its centre sits above the baseline: half the lowercase letters' height in the 13-point panel
+    /// font, where the eye reads a line's middle. Centred on the line's box, it was level with the capitals
+    /// and looked high next to the words.
+    private static let lift = NSFont.systemFont(ofSize: 13).xHeight / 2
+
     var body: some View {
-        Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityHidden(true)
+        Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.lift }
+            .accessibilityHidden(true)
     }
 }
 
@@ -78,7 +86,7 @@ struct SettingTitle: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
             if WhatsNew.shared.marked.contains(title) { NewDot() }
         }

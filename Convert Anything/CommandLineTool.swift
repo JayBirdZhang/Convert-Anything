@@ -147,50 +147,39 @@ enum CommandLineTool {
         exit(Exit.success.rawValue)
     }
 
-    /// The help text, in 80 columns. Section titles are bold and what you type (commands, options, exit codes) is
-    /// green, but only when the output is a terminal and NO_COLOR isn't set (https://no-color.org); piped, it's
-    /// plain text.
+    /// The help text: one screen, under 80 columns. Section titles are bold and what you type is blue (the bright
+    /// one, readable on light and dark windows), but only when the output is a terminal and NO_COLOR isn't set
+    /// (https://no-color.org); piped, it's plain text.
     private static func usage(for stream: Int32) -> String {
         let styled = isatty(stream) != 0 && ProcessInfo.processInfo.environment["NO_COLOR"].map(\.isEmpty) != false
         func bold(_ text: String) -> String { styled ? "\u{1B}[1m\(text)\u{1B}[0m" : text }
-        func code(_ text: String) -> String { styled && !text.isEmpty ? "\u{1B}[32m\(text)\u{1B}[0m" : text }
-        /// An option or status, a gap that lines the notes up, then its note.
-        func row(_ left: String, _ note: String, width: Int) -> String {
-            "  " + code(left) + String(repeating: " ", count: max(2, width - left.count)) + note
+        func code(_ text: String) -> String { styled ? "\u{1B}[94m\(text)\u{1B}[0m" : text }
+        /// What to type, a gap that lines the notes up, then what it does.
+        func rows(_ pairs: [(String, String)]) -> [String] {
+            let width = pairs.map(\.0.count).max()! + 2
+            return pairs.map { "  " + code($0.0) + String(repeating: " ", count: width - $0.0.count) + $0.1 }
         }
-        let examples = [
-            ("Make photo.jpg next to photo.heic", "\(name) photo.heic jpg"),
-            ("Choose where the result goes", "\(name) notes.md ~/Desktop/notes.docx"),
-            ("Smaller video", "\(name) --quality small clip.mov mp4"),
-            ("See what a file can become", "\(name) --list-formats song.wav"),
-        ]
-        let options = [
-            ("--quality <level>", "best, balanced or small (default: the app's setting)"),
-            ("--replace", "Move the original to the Trash after converting;"),
-            ("", "there is no Undo from the command line"),
-            ("-f, --force", "Replace the output file if it already exists"),
-            ("--list-formats [file]", "List the formats, or what this file can become"),
-            ("--version", "Print the version"),
-            ("-h, --help", "Show this help"),
-        ]
-        let status = [("0", "Converted"), ("1", "The conversion failed, or the input can't be read"),
-                      ("2", "Bad arguments, or a conversion that can't be done")]
         var lines = [
-            "\(bold(name)) — convert a file with Convert Anything's engine",
+            "\(bold(name)) — convert files with Convert Anything",
             "",
-            bold("USAGE"),
-            "  " + code("\(name) [options] <input> <output>"),
+            "\(bold("Usage:")) " + code("\(name) [options] <file> <format or new file>"),
             "",
-            "  <output> is a file name or a format name: notes.docx, jpg, pdf, mp3.",
-            "  The result's path is printed. A format name puts it next to the input.",
-            "",
-            bold("EXAMPLES"),
+            bold("Examples:"),
         ]
-        lines += examples.flatMap { ["  " + $0.0, "    " + code($0.1)] }
-        lines += ["", bold("OPTIONS")]
-        lines += options.map { row($0.0, $0.1, width: 24) }
-        lines += ["", "  Quality, every-page export and editable slides follow the app's settings.", "", bold("EXIT STATUS")]
-        lines += status.map { row($0.0, $0.1, width: 4) }
+        lines += rows([
+            ("\(name) photo.heic jpg", "photo.jpg in the same folder"),
+            ("\(name) notes.md ~/Desktop/notes.docx", "a new file where you choose"),
+            ("\(name) --quality small clip.mov mp4", "a smaller video"),
+        ])
+        lines += ["", bold("Options:")]
+        lines += rows([
+            ("--quality <level>", "best, balanced or small (default: the app's)"),
+            ("--replace", "move the original to the Trash (no Undo)"),
+            ("-f, --force", "replace an output file that already exists"),
+            ("--list-formats [file]", "every format, or what this file can become"),
+            ("--version", "print the version"),
+        ])
+        lines += ["", "Exits with 0 when converted, 1 when it failed, 2 for wrong arguments."]
         return lines.joined(separator: "\n") + "\n"
     }
 
