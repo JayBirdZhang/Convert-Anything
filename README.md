@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="docs/badge-release.svg" height="28" alt="Release v1.4"></a>
+  <a href="../../releases/latest"><img src="docs/badge-release.svg" height="28" alt="Release v1.6"></a>
   <img src="docs/badge-macos.svg" height="28" alt="macOS 14 or later">
   <img src="docs/badge-chip.svg" height="28" alt="Runs on Apple Silicon and Intel">
   <a href="LICENSE"><img src="docs/badge-license.svg" height="28" alt="License: GPL-3.0"></a>
@@ -36,9 +36,12 @@ https://github.com/user-attachments/assets/cd589974-3f86-4b3d-a146-ac4dc21ce3fd
 - **Lives in the menu bar.** Watches the folders you choose (Desktop, Documents and Downloads by default).
 - **Private.** Everything runs on your Mac: no uploads, no accounts, all offline.
 - **Keeps the details.** Converted files keep the original's dates, photos their EXIF, songs their tags and cover art.
-- **Undo by renaming back.** Change the extension back or just ⌘ + Z to get the original. Or right-click → Undo Conversion, or Undo on the notification.
+- **Undo by renaming back.** Change the extension back or just ⌘ + Z to get the original. Or right-click → Undo Conversion, or Undo on the notification. Originals are kept privately (not in the Trash) for 1, 3, 7 or 30 days, your choice under **Settings → Keep originals for**.
 - **Many files at once.** Select them, right-click → Rename..., and replace the extension.
 - **Or right-click → Convert to.** A Finder menu with the formats each file can become, in any folder.
+- **Shortcuts and Terminal.** A **Convert File** action in Shortcuts and a `convert-anything` command.
+- **Audiobooks.** Rename several audio files to `.m4b` together and get one book with a chapter per file.
+- **Report a bug** from Settings, with your version and Mac details filled in and no file names.
 - **History by day.** Recent conversions in the menu, color-coded by kind of file.
 - **Updates itself** with [Sparkle](https://sparkle-project.org).
 
