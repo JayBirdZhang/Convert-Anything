@@ -10,6 +10,18 @@
 # Signing uses the private key that `generate_keys --account convert-anything` saved in your keychain.
 # Output goes to build/release/: Convert-Anything.dmg, Convert-Anything.zip and appcast.xml. It also
 # redraws the README badges in docs/ with the new version; commit those with the version bump.
+#
+# Code signing: Release builds are signed with a self-signed certificate called "Convert Anything
+# Signing" (login keychain), not ad hoc. Its leaf hash becomes the app's designated requirement, so
+# macOS keeps the folder / Automation / Speech permissions across updates. Gatekeeper still treats the
+# app as unidentified (first open needs Open Anyway); Sparkle's EdDSA signing is separate.
+# The identity was created once; a backup lives OUTSIDE the repo at ~/Convert Anything signing/
+# "Convert Anything Signing.p12" (password: login keychain item "Convert Anything signing backup").
+# New Mac or lost keychain: import the .p12, then allow codesign to use the key without prompts:
+#   security import "Convert Anything Signing.p12" -k ~/Library/Keychains/login.keychain-db -P <password> -T /usr/bin/codesign
+#   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -l "Convert Anything Signing" ~/Library/Keychains/login.keychain-db
+# Trusting the certificate is NOT needed. If the identity is ever lost for good, the next release gets a
+# new one and every user sees each permission prompt once more.
 # Attach all three to a GitHub release tagged v<version>, e.g.  gh release create v1.3 build/release/* --notes-file notes.md
 set -euo pipefail
 
@@ -18,6 +30,15 @@ NOTES=${1:?usage: make-release.sh notes.html}
 REPO=JayBirdZhang/convert-anything
 OUT=build/release
 DERIVED=build/derived
+IDENTITY="Convert Anything Signing"
+
+if ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1 || ! security find-identity -p codesigning | grep -q "\"$IDENTITY\""; then
+    echo "error: code-signing identity \"$IDENTITY\" is not in your keychain." >&2
+    echo "Restore it from ~/Convert Anything signing/\"Convert Anything Signing.p12\" (password is in the login keychain item" >&2
+    echo "\"Convert Anything signing backup\"); see the comments at the top of this script for the two security commands." >&2
+    echo "Do not create a new certificate: a different one makes every user re-grant permissions." >&2
+    exit 1
+fi
 
 xcodebuild -project "Convert Anything.xcodeproj" -scheme "Convert Anything" -configuration Release \
     -derivedDataPath "$DERIVED" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build -quiet
