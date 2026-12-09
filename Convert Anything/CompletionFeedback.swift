@@ -254,10 +254,10 @@ struct NotificationNote: View {
                 Image(systemName: symbol).foregroundStyle(.secondary)
                 Text(text).foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Button("Turn On", action: turnOn).foregroundStyle(Color.accentColor)
+                // The highlights reach 5 points past the words without taking up room, so the line fits as before.
+                Button("Turn On", action: turnOn).foregroundStyle(Color.accentColor).padding(.horizontal, -5)
                 Text("·").foregroundStyle(.tertiary)
-                Button("Not now", action: notNow).foregroundStyle(.secondary)
-                    .padding(.trailing, -5)   // The highlight's inset, so the text keeps to the margin
+                Button("Not now", action: notNow).foregroundStyle(.secondary).padding(.horizontal, -5)
             }
             .font(.panelSmall)
             .buttonStyle(.glide)   // Highlights under the pointer, so they read as buttons (HoverGlide.swift)
