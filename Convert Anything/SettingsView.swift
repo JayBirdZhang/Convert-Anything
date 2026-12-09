@@ -33,6 +33,13 @@ struct SettingsView: View {
                             Toggle("Check automatically", isOn: $updates.checksAutomatically)
                         }
                         CardDivider()
+                        if let ready = updates.availableUpdate {
+                            SettingRow("Version \(ready) is ready") {
+                                Button { updates.checkNow() } label: { controlText("Update…") }
+                                    .buttonStyle(.glide)
+                            }
+                            CardDivider()
+                        }
                         SettingRow("Version \(updates.version)") {
                             Button { updates.checkNow() } label: { controlText("Check Now") }
                         }

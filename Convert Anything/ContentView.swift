@@ -157,7 +157,7 @@ struct ContentView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             FooterButton("Formats", symbol: "square.grid.2x2", help: "What can I convert?") { go(to: .formats) }
-            FooterButton("Settings", symbol: "gearshape", dot: WhatsNew.shared.showsDot) { go(to: .settings) }
+            FooterButton("Settings", symbol: "gearshape", dot: WhatsNew.shared.showsDot || Updates.shared.availableUpdate != nil) { go(to: .settings) }
             Spacer(minLength: 0)
             FooterButton("Quit", symbol: "power", help: "Quit Convert Anything", shortcut: "q") {
                 NSApplication.shared.terminate(nil)
