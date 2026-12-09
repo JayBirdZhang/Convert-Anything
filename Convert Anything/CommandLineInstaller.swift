@@ -21,8 +21,6 @@ enum CommandLineInstaller {
     /// The folder belongs to the system, so changing it takes an administrator's password.
     static var needsPassword: Bool { !FileManager.default.isWritableFile(atPath: folder.path) }
 
-    /// Set by a successful install, for the row to confirm it even if the password prompt closed the panel.
-    static var justInstalled = false
     private static let marker = "# Added by Convert Anything"
 
     enum State: Equatable {
@@ -56,7 +54,6 @@ enum CommandLineInstaller {
         defer { try? FileManager.default.removeItem(at: script) }
         try await run("/bin/mkdir -p \"$3\" && /usr/bin/install -m 755 \"$1\" \"$2\"", script.path, shim.path, folder.path,
                       prompt: "Convert Anything wants to add the \(CommandLineTool.name) command to \(folder.path), a system folder.")
-        justInstalled = true
     }
 
     static func uninstall() async throws {
@@ -127,7 +124,6 @@ struct CommandLineToolRow: View {
             .disabled(working)
         }
         .onAppear { state = CommandLineInstaller.state }
-        .onDisappear { if !working { CommandLineInstaller.justInstalled = false } }   // The confirmation is shown once
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state = CommandLineInstaller.state
         }
@@ -137,16 +133,14 @@ struct CommandLineToolRow: View {
         if let why { return why }
         if let error { return error }
         switch state {
-        case .installed: return CommandLineInstaller.justInstalled ? "Installed. Try: \(Self.usage)" : "In Terminal: \(Self.usage)"
-        case .notInstalled: return "In Terminal: \(Self.usage)"
+        case .installed, .notInstalled: return "In Terminal: \(Self.usage)"   // "✓ Installed" says the rest
         case .otherCopy: return "Runs another copy. Install again to use this one."
         case .foreign: return "\(CommandLineInstaller.shim.path) is already taken"
         }
     }
 
     private var help: String {
-        state == .installed ? "“Remove” removes the command."
-            : "“Install…” adds the command to \(CommandLineInstaller.folder.path), a system folder, so macOS may ask for your password."
+        state == .installed ? "" : "It goes in \(CommandLineInstaller.folder.path), a system folder, so macOS may ask for your password."
     }
 
     private func change(install: Bool) async {
@@ -159,10 +153,7 @@ struct CommandLineToolRow: View {
         }
         defer { working = false; why = nil; state = CommandLineInstaller.state }
         do {
-            if install { try await CommandLineInstaller.install() } else {
-                CommandLineInstaller.justInstalled = false
-                try await CommandLineInstaller.uninstall()
-            }
+            if install { try await CommandLineInstaller.install() } else { try await CommandLineInstaller.uninstall() }
         } catch ConversionError.cancelled {
         } catch {
             self.error = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)

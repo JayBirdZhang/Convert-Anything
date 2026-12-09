@@ -9,6 +9,9 @@
 	<string>eq8DzqpmEUfAQkel8yvF1KWlNPmBVWvgE0hNNFnRe3Y=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+	<!-- New versions install by themselves unless "Update automatically" is switched off (Updates.swift). -->
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
 	<!-- Finder's "Convert to" menu hands its requests to the app as convertanything:// links. The app only
 	     accepts ones sent by its own Finder extension (FinderMenu.swift). -->
 	<key>CFBundleURLTypes</key>

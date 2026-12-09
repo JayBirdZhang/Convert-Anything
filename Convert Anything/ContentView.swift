@@ -194,7 +194,7 @@ struct ContentView: View {
 
     private func status(named: Bool) -> String {
         let folders = model.watchedFolders
-        guard model.isWatching else { return "Off · renamed files are left alone" }
+        guard model.isWatching else { return "Off" }
         guard !folders.isEmpty else { return "No folders · add one in Settings" }
         guard named else { return "Watching \(folders.count) folder\(folders.count == 1 ? "" : "s")" }
         return "Watching " + ListFormatter.localizedString(byJoining: folders.map { URL(fileURLWithPath: $0).lastPathComponent })

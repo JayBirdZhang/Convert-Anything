@@ -59,13 +59,7 @@ struct BugReportCard: View {
     var body: some View {
         Card(title: "Help") {
             VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    SettingTitle("Report a bug")
-                    Text("Opens in your browser with the details filled in. File names are left out.")
-                        .font(.system(size: 10.5))   // As SettingRow's second line
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                SettingTitle("Report a bug")
                 HStack(spacing: 8) {
                     button("Use a Form…", for: .form, help: BugReport.help)
                     button("Use GitHub…", for: .issue,

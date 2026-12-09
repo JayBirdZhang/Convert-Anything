@@ -29,8 +29,8 @@ struct SettingsView: View {
                         FinderMenuRow()
                     }
                     Card(title: "Updates") {
-                        SettingRow("Check automatically", help: "Looks for a new version once a day.") {
-                            Toggle("Check automatically", isOn: $updates.checksAutomatically)
+                        SettingRow("Update automatically", help: "When this is off, a dot shows when a new version is ready.") {
+                            Toggle("Update automatically", isOn: $updates.updatesAutomatically)
                         }
                         CardDivider()
                         if let ready = updates.availableUpdate {
@@ -40,7 +40,7 @@ struct SettingsView: View {
                             }
                             CardDivider()
                         }
-                        SettingRow("Version \(updates.version)", help: "“What's New” shows what changed in this version.") {
+                        SettingRow("Version \(updates.version)") {
                             HStack(spacing: 6) {
                                 // What changed stays one click away even though updates no longer pop up a window.
                                 Button { NSWorkspace.shared.open(updates.releaseNotesURL) } label: { controlText("What's New") }
@@ -176,9 +176,8 @@ private struct FinderMenuRow: View {
     @State private var isEnabled = FinderMenuRequests.isEnabled
 
     var body: some View {
-        SettingRow("Finder menu", detail: "Right-click a file and choose “Convert to”",
-                   help: isEnabled ? "“Turn Off…” opens System Settings, where it's switched off."
-                       : "“Turn On…” opens System Settings, where it's switched on.") {
+        SettingRow("Finder menu", help: "Right-click a file and choose “Convert to”. It's switched "
+                       + (isEnabled ? "off" : "on") + " in System Settings, which this opens.") {
             if isEnabled {
                 OnStateControl(on: "On", off: "Turn Off…") { FinderMenuRequests.openSettings() }
             } else {

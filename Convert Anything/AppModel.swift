@@ -245,6 +245,7 @@ enum OriginalsMode: String, CaseIterable {
             undoAll(batch)
         }
         watcher.onRename = { [weak self] from, to in self?.handleRename(from: from, to: to) }
+        Updates.isBusy = { [weak self] in self?.hasActiveJobs ?? false }   // An update's restart waits for these
         FinderMenuRequests.handler = { [weak self] request in self?.handle(request) }
         FinderMenuRequests.publish(undoable: [], always: true)   // A Finder menu still holding a list from before the app restarted
         watchUndoable()
@@ -1005,6 +1006,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         if response.actionIdentifier == Self.undoAction {
             guard let id = (response.notification.request.content.userInfo["batch"] as? String).flatMap(UUID.init) else { return }
             await MainActor.run { onUndo?(id) }
+            return
+        }
+        if let link = response.notification.request.content.userInfo["open"] as? String, let url = URL(string: link) {
+            await MainActor.run { _ = NSWorkspace.shared.open(url) }   // "Updated to …": the release notes
             return
         }
         guard let paths = response.notification.request.content.userInfo["reveal"] as? [String] else { return }
