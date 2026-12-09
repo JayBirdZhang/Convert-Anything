@@ -161,15 +161,19 @@ final class WelcomePanel {
     /// AppKit opens the window itself, through a call it doesn't publish; it's used only if it's there, so the
     /// worst case is that the menu doesn't open. Does nothing if the icon is hidden.
     private static func openMenu() {
+        func button(in view: NSView) -> NSStatusBarButton? {
+            view as? NSStatusBarButton ?? view.subviews.lazy.compactMap(button(in:)).first
+        }
         for window in NSApp.windows where window.className.contains("NSStatusBarWindow") && window.occlusionState.contains(.visible) {
-            guard window.responds(to: NSSelectorFromString("statusItem")),
-                  let item = window.value(forKey: "statusItem") as? NSStatusItem, let button = item.button else { continue }
+            guard let button = window.contentView.flatMap(button(in:)) else { continue }
             NSApp.activate()   // As a click on the icon does, so the menu takes the keyboard and closes on a click away
             if button.action != nil {
                 button.performClick(nil)
             } else {
                 let begin = NSSelectorFromString("_beginExpandedInterfaceSession:")
-                guard item.responds(to: begin), let implementation = item.method(for: begin) else { return }
+                guard window.responds(to: NSSelectorFromString("statusItem")),
+                      let item = window.value(forKey: "statusItem") as? NSStatusItem,
+                      item.responds(to: begin), let implementation = item.method(for: begin) else { return }
                 typealias Begin = @convention(c) (NSStatusItem, Selector, TimeInterval) -> Void
                 // The time of the click that would have opened it; a time before the menu last closed is ignored.
                 unsafeBitCast(implementation, to: Begin.self)(item, begin, .greatestFiniteMagnitude)
