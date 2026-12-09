@@ -11,7 +11,15 @@ nonisolated enum Audiobook {
     /// One file renamed to .m4b.
     static func make(_ request: Converter.Request, output: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         try await background {
-            let asset = AVURLAsset(url: request.input)
+            // The tags are read from the file itself; the audio of a short-block FLAC (see `ShortBlockFLACSource`)
+            // comes from a decoded copy, since AVFoundation can't open the original's track.
+            let tagged = AVURLAsset(url: request.input)
+            var asset = tagged
+            if request.from == .flac, let file = try? AVAudioFile(forReading: request.input), ShortBlockFLACSource.isNeeded(for: file) {
+                let decoded = request.workDir.appending(path: "decoded.caf")
+                _ = try ShortBlockFLACSource.decode(request.input, file: file, to: decoded)
+                asset = AVURLAsset(url: decoded)
+            }
             guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
                   let layout = await Layout(of: track) else {
                 throw ConversionError.failed("This file has no audio.")
@@ -22,7 +30,8 @@ nonisolated enum Audiobook {
                 markAsAudiobook(output)
                 return
             }
-            let tags = await Tags(of: asset)
+            var tags = await Tags(of: tagged)
+            if request.from == .flac, tags.artwork == nil { tags.artwork = FLAC.picture(in: request.input) }
             let title = tags.title ?? request.title
             let duration = (try? await track.load(.timeRange).duration) ?? .zero
             // Raw .aac files frame every packet with a header MPEG-4 files don't have, so they're encoded too.
@@ -200,7 +209,8 @@ nonisolated private struct Tags {
     init() {}
 
     init(of asset: AVAsset) async {
-        for item in (try? await asset.load(.commonMetadata)) ?? [] {
+        // All the file's tags rather than `.commonMetadata`, which is empty for FLAC's Vorbis comments.
+        for item in (try? await asset.load(.metadata)) ?? [] {
             switch item.commonKey {
             case .commonKeyTitle where title == nil: title = await Self.text(item)
             case .commonKeyAlbumName where album == nil: album = await Self.text(item)

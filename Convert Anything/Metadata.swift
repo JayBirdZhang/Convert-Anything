@@ -344,7 +344,7 @@ nonisolated private enum RIFF {
 
 /// A FLAC file is "fLaC", a few metadata blocks, then the audio. Core Audio leaves no room among the blocks, so
 /// adding tags means writing the file again with new blocks in front (a plain copy of the audio, no re-encoding).
-nonisolated private enum FLAC {
+nonisolated enum FLAC {
     /// Each block: last-block flag and type in one byte, a 24-bit length, then the body.
     private static func blocks(of handle: FileHandle) throws -> (blocks: [(type: UInt8, body: Data)], audioStart: UInt64)? {
         guard try handle.read(upToCount: 4) == Data("fLaC".utf8) else { return nil }

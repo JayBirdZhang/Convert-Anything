@@ -150,6 +150,8 @@ extension Converter {
             @Sendable func save(_ page: PDFPage, to url: URL, isLast: Bool) throws {
                 var image = try ImageConversion.render(page, scale: request.quality.pageScale)
                 if trimsLastPage && isLast { image = ImageConversion.trimmingBottom(of: image) }
+                // An icon is square and at most 256 pixels, which a page isn't.
+                if request.to == .ico { image = try ICNS.square(image, pixels: min(256, max(image.width, image.height))) }
                 if request.to == .webp {
                     try WebP.write(image, to: url, quality: request.quality)
                 } else {
