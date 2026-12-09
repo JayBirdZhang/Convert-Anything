@@ -254,15 +254,17 @@ struct NotificationNote: View {
                 Image(systemName: symbol).foregroundStyle(.secondary)
                 Text(text).foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Button("Turn On", action: turnOn)
+                Button("Turn On", action: turnOn).foregroundStyle(Color.accentColor)
                 Text("·").foregroundStyle(.tertiary)
                 Button("Not now", action: notNow).foregroundStyle(.secondary)
+                    .padding(.trailing, -5)   // The highlight's inset, so the text keeps to the margin
             }
             .font(.panelSmall)
-            .buttonStyle(.borderless)
+            .buttonStyle(.glide)   // Highlights under the pointer, so they read as buttons (HoverGlide.swift)
+            .hoverGlideGroup(reach: 8)
             .lineLimit(1)
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)   // 8, less the highlight's 2
         }
     }
 }
