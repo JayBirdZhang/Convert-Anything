@@ -39,6 +39,11 @@ import Sparkle
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    /// This version's release notes on GitHub (the same notes Sparkle's update window shows).
+    var releaseNotesURL: URL {
+        URL(string: "https://github.com/JayBirdZhang/Convert-Anything/releases/tag/v\(version)")!
+    }
+
     /// Checks right away and says what it found, even when it's already up to date.
     func checkNow() {
         // A menu-bar app isn't frontmost, so Sparkle's window would open behind other apps.

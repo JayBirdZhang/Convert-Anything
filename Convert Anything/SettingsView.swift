@@ -40,8 +40,14 @@ struct SettingsView: View {
                             }
                             CardDivider()
                         }
-                        SettingRow("Version \(updates.version)") {
-                            Button { updates.checkNow() } label: { controlText("Check Now") }
+                        SettingRow("Version \(updates.version)", help: "“What's New” shows what changed in this version.") {
+                            HStack(spacing: 6) {
+                                // What changed stays one click away even though updates no longer pop up a window.
+                                Button { NSWorkspace.shared.open(updates.releaseNotesURL) } label: { controlText("What's New") }
+                                    .buttonStyle(.glide)
+                                    .foregroundStyle(.secondary)
+                                Button { updates.checkNow() } label: { controlText("Check Now") }
+                            }
                         }
                     }
                     BugReportCard(model: model)
