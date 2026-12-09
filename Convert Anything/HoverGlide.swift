@@ -71,7 +71,16 @@ extension ButtonStyle where Self == GlideButtonStyle {
     @ObservationIgnored private var items: [UUID: (rect: CGRect, cornerRadius: CGFloat, enabled: Bool)] = [:]
     @ObservationIgnored private var hovered: UUID?
 
-    private static let glide = Animation.spring(duration: 0.25, bounce: 0.12)   // settles with the faintest overshoot
+    /// Quick enough to keep up with the pointer between rows. "jiggle" is being tried out: the same move with a
+    /// livelier overshoot, so the highlight wobbles a little as it lands. Read each time, so
+    /// `defaults write io.github.jaybirdzhang.ConvertAnything hoverMotion jiggle` (or `glide`) applies at once.
+    /// Remove the switch once one is chosen.
+    private static var glide: Animation {
+        UserDefaults.standard.string(forKey: "hoverMotion") == "jiggle"
+            ? .spring(duration: 0.22, bounce: 0.4)
+            : .spring(duration: 0.16, bounce: 0.1)
+    }
+    private static let appear = Animation.easeOut(duration: 0.08)   // Fast, so it's there as soon as the pointer is
     private static let fade = Animation.easeOut(duration: 0.15)
 
     func update(_ id: UUID, rect: CGRect? = nil, cornerRadius: CGFloat, enabled: Bool) {
@@ -115,7 +124,7 @@ extension ButtonStyle where Self == GlideButtonStyle {
             }
         } else {
             // From nothing: a new one fades in in place (the old one, already faded out, goes).
-            withAnimation(Self.fade) {
+            withAnimation(Self.appear) {
                 highlights = [Highlight(id: UUID(), rect: item.rect, cornerRadius: item.cornerRadius, on: true)]
             }
         }

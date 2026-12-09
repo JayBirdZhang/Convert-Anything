@@ -17,6 +17,8 @@ import UserNotifications
     private(set) var showsFinderNote = false
 
     @ObservationIgnored private var checkTask: Task<Void, Never>?
+    /// Notifications about what the icon is showing, taken away when the icon goes back to the prism.
+    @ObservationIgnored private var notifications: [String] = []
     @ObservationIgnored private var status: UNAuthorizationStatus?
     @ObservationIgnored private var keyObserver: NSObjectProtocol?
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -69,7 +71,20 @@ import UserNotifications
             do { try await Task.sleep(for: .seconds(2)) } catch { return }   // Cancelled: a newer one owns the icon
             outcome = nil
             checkTask = nil
+            withdrawNotifications()
         }
+    }
+
+    /// A notification about a conversion or undo went out. It disappears along with the ✓ (or the !, once the
+    /// menu has been opened), so the icon and the banner come and go together.
+    func posted(_ id: String) {
+        notifications.append(id)
+    }
+
+    private func withdrawNotifications() {
+        guard !notifications.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: notifications)
+        notifications = []
     }
 
     /// The icon to show instead of the prism, when nothing is converting.
@@ -82,7 +97,10 @@ import UserNotifications
     }
 
     private func menuOpened() {
-        if outcome == .failed { outcome = nil }   // They've seen which file failed
+        if outcome == .failed {   // They've seen which file failed
+            outcome = nil
+            withdrawNotifications()
+        }
         refreshNote()
     }
 

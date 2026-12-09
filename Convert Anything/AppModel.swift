@@ -984,7 +984,9 @@ enum OriginalsMode: String, CaseIterable {
             content.categoryIdentifier = Self.undoableCategory
             content.userInfo["batch"] = batch.id.uuidString
         }
-        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        let id = UUID().uuidString
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        if !important { feedback.posted(id) }   // It goes when the menu-bar icon's ✓ or ! does
     }
 }
 

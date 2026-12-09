@@ -175,10 +175,39 @@ final class WelcomePanel {
                       let item = window.value(forKey: "statusItem") as? NSStatusItem,
                       item.responds(to: begin), let implementation = item.method(for: begin) else { return }
                 typealias Begin = @convention(c) (NSStatusItem, Selector, TimeInterval) -> Void
+                // Opened this way, the menu appears at once, without the fade a click gives it, so it's added here.
+                fadeInMenu()
                 // The time of the click that would have opened it; a time before the menu last closed is ignored.
                 unsafeBitCast(implementation, to: Begin.self)(item, begin, .greatestFiniteMagnitude)
             }
             return
+        }
+    }
+
+    /// Fades in the next window of ours that becomes key: the menu, about to open. The window is made clear as
+    /// it becomes key, before it's drawn, so it never flashes in at full strength.
+    private static func fadeInMenu() {
+        final class Once { var token: NSObjectProtocol? }
+        let once = Once()
+        once.token = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
+                                                            queue: nil) { note in
+            MainActor.assumeIsolated {
+                guard let window = note.object as? NSWindow, !(window is KeyablePanel),
+                      !window.className.contains("NSStatusBarWindow"), let token = once.token else { return }
+                NotificationCenter.default.removeObserver(token)
+                once.token = nil
+                window.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.2
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    window.animator().alphaValue = 1
+                }
+            }
+        }
+        // If the menu doesn't open after all, stop waiting for it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            if let token = once.token { NotificationCenter.default.removeObserver(token) }
+            once.token = nil
         }
     }
 

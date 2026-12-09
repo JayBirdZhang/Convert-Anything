@@ -147,15 +147,16 @@ enum CommandLineTool {
         exit(Exit.success.rawValue)
     }
 
-    /// The help text, in 80 columns. Section titles are bold and side notes dim, but only when the output is a
-    /// terminal and NO_COLOR isn't set (https://no-color.org); piped, it's plain text.
+    /// The help text, in 80 columns. Section titles are bold and what you type (commands, options, exit codes) is
+    /// green, but only when the output is a terminal and NO_COLOR isn't set (https://no-color.org); piped, it's
+    /// plain text.
     private static func usage(for stream: Int32) -> String {
         let styled = isatty(stream) != 0 && ProcessInfo.processInfo.environment["NO_COLOR"].map(\.isEmpty) != false
         func bold(_ text: String) -> String { styled ? "\u{1B}[1m\(text)\u{1B}[0m" : text }
-        func dim(_ text: String) -> String { styled ? "\u{1B}[2m\(text)\u{1B}[0m" : text }
+        func code(_ text: String) -> String { styled && !text.isEmpty ? "\u{1B}[32m\(text)\u{1B}[0m" : text }
         /// An option or status, a gap that lines the notes up, then its note.
         func row(_ left: String, _ note: String, width: Int) -> String {
-            "  " + left + String(repeating: " ", count: max(2, width - left.count)) + dim(note)
+            "  " + code(left) + String(repeating: " ", count: max(2, width - left.count)) + note
         }
         let examples = [
             ("Make photo.jpg next to photo.heic", "\(name) photo.heic jpg"),
@@ -175,20 +176,20 @@ enum CommandLineTool {
         let status = [("0", "Converted"), ("1", "The conversion failed, or the input can't be read"),
                       ("2", "Bad arguments, or a conversion that can't be done")]
         var lines = [
-            "\(bold(name)) \(dim("— convert a file with Convert Anything's engine"))",
+            "\(bold(name)) — convert a file with Convert Anything's engine",
             "",
             bold("USAGE"),
-            "  \(name) [options] <input> <output>",
+            "  " + code("\(name) [options] <input> <output>"),
             "",
             "  <output> is a file name or a format name: notes.docx, jpg, pdf, mp3.",
             "  The result's path is printed. A format name puts it next to the input.",
             "",
             bold("EXAMPLES"),
         ]
-        lines += examples.flatMap { ["  " + dim($0.0), "    " + $0.1] }
+        lines += examples.flatMap { ["  " + $0.0, "    " + code($0.1)] }
         lines += ["", bold("OPTIONS")]
         lines += options.map { row($0.0, $0.1, width: 24) }
-        lines += ["", dim("  Quality, every-page export and editable slides follow the app's settings."), "", bold("EXIT STATUS")]
+        lines += ["", "  Quality, every-page export and editable slides follow the app's settings.", "", bold("EXIT STATUS")]
         lines += status.map { row($0.0, $0.1, width: 4) }
         return lines.joined(separator: "\n") + "\n"
     }
