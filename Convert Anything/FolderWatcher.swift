@@ -62,7 +62,9 @@ final class FolderWatcher {
                   let fileID = event.fileID else { continue }
             let exists = FileManager.default.fileExists(atPath: event.path)
 
-            guard let other = unpaired[fileID], other.exists != exists else {
+            // A file moved in from another folder leaves one unpaired event, which is for its path. If it's renamed
+            // soon after, the event for the old name must not pair with that one: same path, not a rename.
+            guard let other = unpaired[fileID], other.exists != exists, other.path != event.path else {
                 unpaired[fileID] = (event.path, exists, now)
                 continue
             }
