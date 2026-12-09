@@ -46,7 +46,7 @@ enum CommandLineTool {
             let argument = arguments[index]
             index += 1
             switch argument {
-            case "-h", "--help": print(usage); exit(Exit.success.rawValue)
+            case "-h", "--help": print(usage(for: STDOUT_FILENO), terminator: ""); exit(Exit.success.rawValue)
             case "--version": print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"); exit(0)
             case "--list-formats": listFormats = true
             case "-f", "--force": options.overwrite = true
@@ -69,7 +69,7 @@ enum CommandLineTool {
             listTargets(of: positional.first)
         }
         guard positional.count == 2 else {
-            if positional.isEmpty { FileHandle.standardError.write(Data(usage.utf8)); exit(Exit.usage.rawValue) }
+            if positional.isEmpty { FileHandle.standardError.write(Data(usage(for: STDERR_FILENO).utf8)); exit(Exit.usage.rawValue) }
             fail("Expected an input file and an output file or format. See \(name) --help.", .usage)
         }
 
@@ -147,28 +147,50 @@ enum CommandLineTool {
         exit(Exit.success.rawValue)
     }
 
-    private static var usage: String {
-        """
-        Usage: \(name) [options] <input> <output-file | format>
-
-        Converts a file with Convert Anything's engine and prints where the result went.
-          \(name) photo.heic jpg           → photo.jpg next to photo.heic
-          \(name) notes.md ~/Desktop/notes.docx
-
-        The result's format comes from the output file's extension, or from a format name (jpg, pdf, mp3…).
-        Quality, every-page export and editable slides follow the app's settings.
-
-        Options:
-          --quality best|balanced|small   Override the Quality setting
-          --replace                       Move the original to the Trash after converting
-          -f, --force                     Replace an existing output file
-          --list-formats [file]           List the formats, or the ones this file can become
-          --version                       Print the version
-          -h, --help                      Show this help
-
-        Exit status: 0 converted, 1 the conversion failed, 2 bad arguments or a conversion that can't be done.
-
-        """
+    /// The help text, in 80 columns. Section titles are bold and side notes dim, but only when the output is a
+    /// terminal and NO_COLOR isn't set (https://no-color.org); piped, it's plain text.
+    private static func usage(for stream: Int32) -> String {
+        let styled = isatty(stream) != 0 && ProcessInfo.processInfo.environment["NO_COLOR"].map(\.isEmpty) != false
+        func bold(_ text: String) -> String { styled ? "\u{1B}[1m\(text)\u{1B}[0m" : text }
+        func dim(_ text: String) -> String { styled ? "\u{1B}[2m\(text)\u{1B}[0m" : text }
+        /// An option or status, a gap that lines the notes up, then its note.
+        func row(_ left: String, _ note: String, width: Int) -> String {
+            "  " + left + String(repeating: " ", count: max(2, width - left.count)) + dim(note)
+        }
+        let examples = [
+            ("Make photo.jpg next to photo.heic", "\(name) photo.heic jpg"),
+            ("Choose where the result goes", "\(name) notes.md ~/Desktop/notes.docx"),
+            ("Smaller video", "\(name) --quality small clip.mov mp4"),
+            ("See what a file can become", "\(name) --list-formats song.wav"),
+        ]
+        let options = [
+            ("--quality <level>", "best, balanced or small (default: the app's setting)"),
+            ("--replace", "Move the original to the Trash after converting;"),
+            ("", "there is no Undo from the command line"),
+            ("-f, --force", "Replace the output file if it already exists"),
+            ("--list-formats [file]", "List the formats, or what this file can become"),
+            ("--version", "Print the version"),
+            ("-h, --help", "Show this help"),
+        ]
+        let status = [("0", "Converted"), ("1", "The conversion failed, or the input can't be read"),
+                      ("2", "Bad arguments, or a conversion that can't be done")]
+        var lines = [
+            "\(bold(name)) \(dim("— convert a file with Convert Anything's engine"))",
+            "",
+            bold("USAGE"),
+            "  \(name) [options] <input> <output>",
+            "",
+            "  <output> is a file name or a format name: notes.docx, jpg, pdf, mp3.",
+            "  The result's path is printed. A format name puts it next to the input.",
+            "",
+            bold("EXAMPLES"),
+        ]
+        lines += examples.flatMap { ["  " + dim($0.0), "    " + $0.1] }
+        lines += ["", bold("OPTIONS")]
+        lines += options.map { row($0.0, $0.1, width: 24) }
+        lines += ["", dim("  Quality, every-page export and editable slides follow the app's settings."), "", bold("EXIT STATUS")]
+        lines += status.map { row($0.0, $0.1, width: 4) }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     private static func fail(_ message: String, _ status: Exit) -> Never {
