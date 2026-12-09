@@ -192,9 +192,9 @@ private struct FinderMenuRow: View {
     }
 }
 
-/// A setting that's on or installed: a quiet "✓ On" that turns into the way to switch it off ("Turn Off…")
+/// A setting that's on or installed: a quiet green "✓ On" that turns into the way to switch it off ("Turn Off…")
 /// under the pointer, and does that when pressed. The two labels crossfade with a slight slide and blur
-/// (a plain fade with Reduce Motion), and the control keeps the wider one's width so the row doesn't move.
+/// (a plain fade with Reduce Motion), and the highlight resizes to fit the label that's showing.
 struct OnStateControl: View {
     let on: String
     let off: String
@@ -205,17 +205,22 @@ struct OnStateControl: View {
 
     var body: some View {
         Button(action: action) {
-            // Both labels are always there, so the control is as wide as the wider one. Right-aligned, so the
-            // resting label lines up with the controls above instead of floating in the middle.
             ZStack(alignment: .trailing) {
-                (Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .semibold)) + Text(" " + on).font(.system(size: 12)))
-                    .modifier(Swap(shown: !hovering, slide: reduceMotion ? 0 : -3))
-                controlText(off)
-                    .modifier(Swap(shown: hovering, slide: reduceMotion ? 0 : 3))
+                // Both labels, unseen, so the control keeps the wider one's width: the row doesn't move, and the
+                // pointer stays over the control when the label under it gets narrower.
+                ZStack { onLabel; offLabel }.modifier(Inset()).hidden()
+                // The label that's showing, right-aligned so it lines up with the controls above, with the
+                // highlight fitted around it. The other one takes no width while it fades out.
+                ZStack(alignment: .trailing) {
+                    onLabel.modifier(Swap(shown: !hovering, slide: reduceMotion ? 0 : -3))
+                    offLabel.modifier(Swap(shown: hovering, slide: reduceMotion ? 0 : 3))
+                }
+                .modifier(Inset())
+                .hoverHighlight(hovering, cornerRadius: 5)
             }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.glide)
-        .foregroundStyle(.secondary)
+        .buttonStyle(Pressable(enabled: isEnabled))
         .padding(.trailing, -5)   // The highlight's inset, so the text lines up with the controls above
         .onHover { hovering = $0 && isEnabled }
         .animation(.easeInOut(duration: 0.22), value: hovering)
@@ -223,15 +228,41 @@ struct OnStateControl: View {
         .accessibilityValue(on)
     }
 
-    /// One of the two labels: fully there, or faded out, nudged to the side it leaves by and blurred.
+    /// Green, so it reads as "this is on" rather than as more description.
+    private var onLabel: some View {
+        (Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .semibold)) + Text(" " + on).font(.system(size: 12)))
+            .foregroundStyle(.green)
+    }
+
+    private var offLabel: some View {
+        controlText(off).foregroundStyle(.secondary)
+    }
+
+    /// The room between the words and the highlight's edge, as in the other buttons (HoverGlide.swift).
+    private struct Inset: ViewModifier {
+        func body(content: Content) -> some View { content.padding(.horizontal, 5).padding(.vertical, 2) }
+    }
+
+    /// One of the two labels: fully there, or faded out, nudged to the side it leaves by and blurred, and
+    /// taking no width (it spills out to the left, unseen) so the highlight fits the other.
     private struct Swap: ViewModifier {
         let shown: Bool
         let slide: CGFloat
         func body(content: Content) -> some View {
             content
+                .fixedSize()
                 .opacity(shown ? 1 : 0)
                 .offset(y: shown ? 0 : slide)
                 .blur(radius: shown || slide == 0 ? 0 : 2)
+                .frame(width: shown ? nil : 0, alignment: .trailing)
+        }
+    }
+
+    /// Dims while pressed, and when it can't be used, like the other buttons.
+    private struct Pressable: ButtonStyle {
+        let enabled: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
         }
     }
 }
