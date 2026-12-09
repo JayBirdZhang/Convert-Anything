@@ -180,7 +180,7 @@ enum OriginalsMode: String, CaseIterable {
     // doesn't start dozens of converters at once.
     private let heavyLane = Lane(limit: 1)
     private let lightLane = Lane(limit: max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "conversion")
+    private let log = AppLog(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "conversion")
     private var askedForNotifications = false
     private let notificationDelegate = NotificationDelegate()
     private let undoStore = UndoStore()

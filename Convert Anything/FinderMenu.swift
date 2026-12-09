@@ -25,7 +25,7 @@ enum FinderMenuRequests {
         }
     }
     private static var pending: [Request] = []
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "finder-menu")
+    private static let log = AppLog(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "finder-menu")
 
     /// From `applicationWillFinishLaunching`, so a link that started the app isn't missed.
     static func install() {

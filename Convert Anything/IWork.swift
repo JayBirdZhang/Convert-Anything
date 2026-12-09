@@ -170,7 +170,7 @@ nonisolated enum IWork {
         throw ConversionError.failed("\(app.rawValue) couldn't export this file.")
     }
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "iwork")
+    private static let log = AppLog(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "iwork")
 
     /// Closes our document if it's still open.
     private static func closeDocuments(_ id: String, token: String) async {

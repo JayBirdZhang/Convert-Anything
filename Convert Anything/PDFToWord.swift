@@ -127,7 +127,7 @@ nonisolated enum PDFToWord {
                 return Page(size: size, items: items)
             }
         } catch {
-            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "PDFToWord")
+            AppLog(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "PDFToWord")
                 .notice("Page read the simple way: \(String(describing: error), privacy: .public)")
         }
         // The page couldn't be split into its drawings: find its pictures in a render with the text masked out.

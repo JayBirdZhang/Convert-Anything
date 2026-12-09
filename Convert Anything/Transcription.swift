@@ -7,7 +7,7 @@ import os
 /// fails or stops making progress. Nothing is uploaded.
 nonisolated enum Transcription {
     /// Read back by bug reports, so every line says what happened without naming the file or quoting it.
-    static let log = Logger(subsystem: "io.github.jaybirdzhang.ConvertAnything", category: "transcription")
+    static let log = AppLog(subsystem: "io.github.jaybirdzhang.ConvertAnything", category: "transcription")
 
     @concurrent
     static func convert(_ request: Converter.Request, output: URL, progress: @escaping @Sendable (Double) -> Void) async throws {

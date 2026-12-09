@@ -184,7 +184,7 @@ nonisolated enum SlideBuilder {
         do {
             return try SlideLayers.split(page, scale: scale)
         } catch {
-            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "Slides")
+            AppLog(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "Slides")
                 .notice("Page kept as one picture: \(String(describing: error), privacy: .public)")
             return nil
         }
@@ -195,7 +195,7 @@ nonisolated enum SlideBuilder {
         do {
             return try TextlessPDF.document(for: page)
         } catch {
-            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "Slides")
+            AppLog(subsystem: Bundle.main.bundleIdentifier ?? "Convert Anything", category: "Slides")
                 .notice("Page kept as a picture: \(String(describing: error), privacy: .public)")
             return nil
         }

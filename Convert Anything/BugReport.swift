@@ -107,22 +107,14 @@ nonisolated struct BugReport: Sendable {
 
     // MARK: - The log
 
-    /// The app's last few log entries from the past half hour, redacted. Takes a moment, so call it off the main thread.
+    /// The app's last few log entries from the past half hour, redacted. They're kept in memory as they're
+    /// written (see `Diagnostics`), so this is instant.
     static func recentLog(minutes: Double = 30, redactor: Redactor) -> [String] {
         let since = Date(timeIntervalSinceNow: -minutes * 60)
-        guard let store = try? OSLogStore(scope: .currentProcessIdentifier),
-              let entries = try? store.getEntries(at: store.position(date: since),
-                                                  matching: NSPredicate(format: "subsystem BEGINSWITH %@", Diagnostics.subsystem))
-        else { return [] }
         let time = DateFormatter()
         time.dateFormat = "HH:mm:ss"
-        var lines: [String] = []
-        for case let entry as OSLogEntryLog in entries where entry.date >= since {
-            lines.append("\(time.string(from: entry.date)) [\(entry.category)] \(level(entry.level))\(entry.composedMessage)")
-            if lines.count > maxLogLines { lines.removeFirst() }
-        }
-        return lines.map { line in
-            let clean = redactor(line)
+        return Diagnostics.recentLines().filter { $0.date >= since }.suffix(maxLogLines).map { entry in
+            let clean = redactor("\(time.string(from: entry.date)) [\(entry.category)] \(level(entry.level))\(entry.text)")
             return clean.count > maxLineLength ? String(clean.prefix(maxLineLength - 1)) + "…" : clean
         }
     }
