@@ -55,9 +55,18 @@ enum FinderMenuRequests {
     static var isEnabled: Bool { checkEnabled() }
 
     /// The same check, callable off the main thread, which is where the menu's note makes it.
-    nonisolated static func checkEnabled() -> Bool { FIFinderSyncController.isExtensionEnabled }
+    nonisolated static func checkEnabled() -> Bool {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "debugFinderMenu") {   // As CompletionFeedback's note reads it
+        case "off": return false
+        case "on": return true
+        default: break
+        }
+        #endif
+        return FIFinderSyncController.isExtensionEnabled
+    }
 
-    /// System Settings' list of Finder extensions, where the menu is turned on.
+    /// System Settings' list of Finder extensions, where the menu is turned on and off.
     static func openSettings() { FIFinderSyncController.showExtensionManagementInterface() }
 
     fileprivate static func received(_ event: NSAppleEventDescriptor) {

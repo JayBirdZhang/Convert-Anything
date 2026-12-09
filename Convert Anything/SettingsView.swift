@@ -83,26 +83,26 @@ struct SettingsView: View {
 
     private var conversions: some View {
         Card(title: "Conversions") {
-            SettingRow("Originals", help: "What happens to the file you converted. Keep privately lets Undo bring it back for a while.") {
+            SettingRow("Originals", help: "What happens to the file you converted. “Keep privately” lets “Undo” bring it back for a while.") {
                 FittedPicker("Originals", selection: $model.originals,
                              options: OriginalsMode.allCases.map { ($0, $0.title) })
             }
             if model.originals == .backup {
                 CardDivider()
-                SettingRow("Keep for", help: "How long Undo works. Then they're deleted.") {
-                    FittedPicker("Keep for", selection: $model.keepOriginalsDays,
+                SettingRow("Keep originals for", help: "How long “Undo” works. Then they're deleted.") {
+                    FittedPicker("Keep originals for", selection: $model.keepOriginalsDays,
                                  options: OriginalsBackup.durations.map { ($0, OriginalsBackup.describe(days: $0)) })
                 }
                 CardDivider()
                 KeptOriginalsRow()
             }
             CardDivider()
-            SettingRow("Quality", help: "Smaller files lowers the quality of photos, audio and video. Documents stay the same.") {
+            SettingRow("Quality", help: "“Smaller files” lowers the quality of photos, audio and video. Documents stay the same.") {
                 FittedPicker("Quality", selection: $model.quality,
                              options: Quality.allCases.map { ($0, $0.title) })
             }
             CardDivider()
-            SettingRow("PDF to PowerPoint", help: "Editable text: you can change the words. Page pictures: looks exactly like the PDF, but can't be edited.") {
+            SettingRow("PDF to PowerPoint", help: "“Editable text”: you can change the words. “Page pictures”: looks exactly like the PDF, but can't be edited.") {
                 FittedPicker("PDF to PowerPoint", selection: $model.editableSlides,
                              options: [(true, "Editable text"), (false, "Page pictures")])
             }
@@ -133,7 +133,7 @@ private struct KeptOriginalsRow: View {
 
     var body: some View {
         SettingRow("Kept originals", detail: detail,
-                   help: "Frees the space now, but Undo won't work for them.") {
+                   help: "“Clear Now” frees the space, but “Undo” won't work for them.") {
             Button { clear() } label: { controlText("Clear Now") }
                 .disabled((size ?? 0) == 0)
         }
@@ -157,20 +157,73 @@ private struct KeptOriginalsRow: View {
     }
 }
 
-/// Whether Finder's right-click "Convert to" menu is on. It's turned on in System Settings, which can't tell
-/// the app when it changes, so this looks again whenever the app becomes active.
+/// Whether Finder's right-click "Convert to" menu is on. It's turned on and off in System Settings, which can't
+/// tell the app when it changes, so this looks again when Settings appears and whenever the app becomes active.
 private struct FinderMenuRow: View {
     @State private var isEnabled = FinderMenuRequests.isEnabled
 
     var body: some View {
-        SettingRow("Finder menu", detail: isEnabled ? "Right-click a file › Convert to" : "Off. Turn on in System Settings.",
-                   help: "Adds Convert to to Finder's right-click menu. Turn On… opens System Settings, where it's switched on.") {
-            Button { FinderMenuRequests.openSettings() } label: { controlText(isEnabled ? "Settings…" : "Turn On…") }
+        SettingRow("Finder menu", detail: "Right-click a file and choose “Convert to”",
+                   help: isEnabled ? "“Turn Off…” opens System Settings, where it's switched off."
+                       : "“Turn On…” opens System Settings, where it's switched on.") {
+            if isEnabled {
+                OnStateControl(on: "On", off: "Turn Off…") { FinderMenuRequests.openSettings() }
+            } else {
+                Button { FinderMenuRequests.openSettings() } label: { controlText("Turn On…") }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             isEnabled = FinderMenuRequests.isEnabled
         }
         .onAppear { isEnabled = FinderMenuRequests.isEnabled }
+    }
+}
+
+/// A setting that's on or installed: says so, and offers the way to turn it off. Two looks for now, while
+/// they're compared (Debug builds: the `debugOnStateStyle` default, "text" or "button"):
+/// - "button", the default: a button reading "On ✓" that reads "Turn Off…" under the pointer, and does that.
+/// - "text": a green ✓ and "On", with a quiet "Turn Off…" beside it.
+struct OnStateControl: View {
+    let on: String
+    let off: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        if Self.textStyle {
+            HStack(spacing: 2) {
+                (Text(Image(systemName: "checkmark")).foregroundStyle(.green) + Text(" " + on))
+                    .font(.system(size: 12))
+                    .padding(.trailing, 4)
+                Button(action: action) { controlText(off) }
+                    .buttonStyle(.glide)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, -5)   // The highlight's inset, so the text lines up with the controls above
+            }
+            .hoverGlideGroup()
+        } else {
+            // Both labels are always there, one hidden, so the button keeps the wider one's width.
+            Button(action: action) {
+                ZStack {
+                    (Text(on + " ") + Text(Image(systemName: "checkmark")).foregroundStyle(.green))
+                        .font(.system(size: 12))
+                        .opacity(hovering ? 0 : 1)
+                    controlText(off).opacity(hovering ? 1 : 0)
+                }
+            }
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .accessibilityLabel(off)
+            .accessibilityValue(on)
+        }
+    }
+
+    private static var textStyle: Bool {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "debugOnStateStyle") == "text"
+        #else
+        false
+        #endif
     }
 }
 
@@ -191,7 +244,7 @@ struct SettingRow<Control: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                SettingTitle(title)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 10.5))   // a step under its label, so the pair reads as title and note
@@ -207,7 +260,6 @@ struct SettingRow<Control: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(minHeight: 36)
-        .whatsNewMarker(title)
         .help(help ?? "")
     }
 }

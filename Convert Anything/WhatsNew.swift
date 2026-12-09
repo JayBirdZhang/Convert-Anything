@@ -9,7 +9,7 @@ import SwiftUI
 
     /// The Settings rows each version added, by the title they show. Add a line for each release.
     static let newRows: [(version: String, titles: [String])] = [
-        ("1.6", ["Finder menu", "Command-line tool", "Report a bug", "Keep for", "Kept originals",
+        ("1.6", ["Finder menu", "Command-line tool", "Report a bug", "Keep originals for", "Kept originals",
                  "Combine files into one audiobook"]),
     ]
 
@@ -64,14 +64,23 @@ import SwiftUI
     }
 }
 
-extension View {
-    /// A tiny accent dot in the margin beside a row that's new since the last-seen version.
-    func whatsNewMarker(_ title: String) -> some View {
-        overlay(alignment: .leading) {
-            if WhatsNew.shared.marked.contains(title) {
-                Circle().fill(Color.accentColor).frame(width: 5, height: 5).padding(.leading, 4)
-                    .accessibilityHidden(true)
-            }
+/// Something new: a small accent dot, no words. It follows the label it marks, centred on its line: the
+/// Settings button in the menu, and each new setting's title.
+struct NewDot: View {
+    var body: some View {
+        Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityHidden(true)
+    }
+}
+
+/// A setting's title, with the dot after it while it's new since the last-seen version.
+struct SettingTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+            if WhatsNew.shared.marked.contains(title) { NewDot() }
         }
     }
 }

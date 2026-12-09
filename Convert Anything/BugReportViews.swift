@@ -50,38 +50,51 @@ extension BugReport {
     }
 }
 
-/// Settings' Help card: the bug report button, with a GitHub issue as the alternative below it.
+/// Settings' Help card: two equal ways to report a bug, a form or a GitHub issue, side by side.
 struct BugReportCard: View {
     let model: AppModel
-    @State private var preparing = false
+    /// The one being prepared. If that takes a moment, its button says so.
+    @State private var preparing: BugReport.Destination?
 
     var body: some View {
         Card(title: "Help") {
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text("Report a bug")
-                    Spacer(minLength: 8)
-                    if preparing { ProgressView().controlSize(.small) }
-                    Button { report(.form) } label: { controlText("Report a Bug…") }
-                        .help(BugReport.help)
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    SettingTitle("Report a bug")
+                    Text("Opens in your browser with the details filled in. File names are left out.")
+                        .font(.system(size: 10.5))   // As SettingRow's second line
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Have a GitHub account? Open an issue instead.") { report(.issue) }
-                    .buttonStyle(.link)
-                    .font(.panelSmall)
-                    .help("Opens a public GitHub issue with the same details filled in.")
+                HStack(spacing: 8) {
+                    button("Use a Form…", for: .form, help: BugReport.help)
+                    button("Use GitHub…", for: .issue,
+                           help: "Opens a public GitHub issue with the same details filled in. Needs a GitHub account.")
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .whatsNewMarker("Report a bug")
-            .disabled(preparing)
+            .disabled(preparing != nil)
         }
     }
 
+    private func button(_ title: String, for destination: BugReport.Destination, help: String) -> some View {
+        Button { report(destination) } label: {
+            // Both texts are always there, one hidden, so the button doesn't change size.
+            ZStack {
+                controlText(title).opacity(preparing == destination ? 0 : 1)
+                controlText("Preparing…").foregroundStyle(.secondary).opacity(preparing == destination ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .help(help)
+    }
+
     private func report(_ destination: BugReport.Destination) {
-        preparing = true
+        preparing = destination
         Task {
             await BugReport.open(destination, model: model).value
-            preparing = false
+            preparing = nil
         }
     }
 }

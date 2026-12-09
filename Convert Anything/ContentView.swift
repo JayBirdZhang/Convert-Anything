@@ -163,6 +163,7 @@ struct ContentView: View {
                 NSApplication.shared.terminate(nil)
             }
         }
+        .hoverGlideGroup()
         .padding(8)
     }
 
@@ -241,6 +242,7 @@ struct ContentView: View {
                         ForEach(day.batches) { HistoryRow(batch: $0, model: model, now: context.date) }
                     }
                 }
+                .hoverGlideGroup()
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
@@ -360,13 +362,6 @@ extension Font {
     static let panelHeading = Font.system(size: 11, weight: .semibold)
 }
 
-extension View {
-    /// The rounded highlight behind a row under the pointer.
-    func hoverHighlight(_ on: Bool) -> some View {
-        background(.quaternary.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
-    }
-}
-
 /// A file extension as a small mono tag, the one place the app shows formats: ".heic", ".pdf".
 /// The emphasized one is the extension a file is becoming, and it takes its kind's colour from the
 /// app icon's spectrum: white light goes into the prism, colour comes out.
@@ -460,12 +455,12 @@ struct FooterButton: View {
                     .frame(width: 16)
                 Text(title)
                 // Something new in the page: a small dot, no words.
-                if dot { Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityHidden(true) }
+                if dot { NewDot() }
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
             .contentShape(Rectangle())
-            .hoverHighlight(hovering)
+            .hoverGlide(hovering)
         }
         .buttonStyle(.plain)
         .keyboardShortcut(shortcut.map { KeyboardShortcut($0) })

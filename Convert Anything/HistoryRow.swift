@@ -25,6 +25,7 @@ private struct JobRow: View {
     var now: Date?        // Shows when it happened; nil inside an expanded batch, which shows it once
     var compact = false   // Inside an expanded batch
     @State private var hovering: Bool
+    @State private var reporting = false
 
     init(job: Job, model: AppModel, now: Date? = nil, compact: Bool = false, hovering: Bool = false) {
         self.job = job
@@ -51,7 +52,7 @@ private struct JobRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, compact ? 4 : 8)
         .contentShape(Rectangle())
-        .hoverHighlight(hovering && !job.isActive)
+        .hoverGlide(hovering && !job.isActive, enabled: !job.isActive)
         .onHover { hovering = $0 }
         .onTapGesture { if !job.isActive { model.reveal(job) } }
         .contextMenu {
@@ -60,7 +61,7 @@ private struct JobRow: View {
                 if job.state == .done && job.canUndo {
                     Button("Undo") { model.undo(job) }.disabled(model.undoUnavailableReason(job) != nil)
                 }
-                if isFailure { Button("Report…") { BugReport.open(.form, model: model, for: job) }.help(BugReport.jobHelp) }
+                if isFailure { Button("Report…") { report() }.help(BugReport.jobHelp) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -136,19 +137,32 @@ private struct JobRow: View {
         IconButton("Cancel", symbol: "xmark.circle.fill", help: "Cancel") { model.cancel(job) }
     }
 
-    @ViewBuilder private var actions: some View {
-        if job.state == .done && job.canUndo {
-            if let reason = model.undoUnavailableReason(job) {
-                IconButton("Undo", symbol: "arrow.uturn.backward", help: "Can't undo. \(reason)", enabled: false) {}
-            } else {
-                let until = model.keptUntil(job).map { ". Kept until \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
-                IconButton("Undo", symbol: "arrow.uturn.backward", help: "Bring back the original\(until)") { model.undo(job) }
+    private var actions: some View {
+        HStack(spacing: 6) {
+            if job.state == .done && job.canUndo {
+                if let reason = model.undoUnavailableReason(job) {
+                    IconButton("Undo", symbol: "arrow.uturn.backward", help: "Can't undo. \(reason)", enabled: false) {}
+                } else {
+                    let until = model.keptUntil(job).map { ". Kept until \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+                    IconButton("Undo", symbol: "arrow.uturn.backward", help: "Bring back the original\(until)") { model.undo(job) }
+                }
             }
+            if isFailure {
+                IconButton("Report…", symbol: "exclamationmark.bubble", help: reporting ? "Opening the report…" : BugReport.jobHelp,
+                           enabled: !reporting, bounces: true) { report() }
+            }
+            IconButton("Show in Finder", symbol: "magnifyingglass") { model.reveal(job) }
         }
-        if isFailure {
-            IconButton("Report…", symbol: "exclamationmark.bubble", help: BugReport.jobHelp) { BugReport.open(.form, model: model, for: job) }
+        .hoverGlideGroup()
+    }
+
+    /// The button bounces as it's pressed and stays dimmed until the browser has the report, however quick that is.
+    private func report() {
+        reporting = true
+        Task {
+            await BugReport.open(.form, model: model, for: job).value
+            reporting = false
         }
-        IconButton("Show in Finder", symbol: "magnifyingglass") { model.reveal(job) }
     }
 }
 
@@ -197,7 +211,7 @@ private struct BatchRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
-            .hoverHighlight(hovering)
+            .hoverGlide(hovering)
             .onHover { hovering = $0 }
             .onTapGesture {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { expanded.toggle() }
@@ -257,13 +271,16 @@ private struct BatchRow: View {
         return parts.joined(separator: ", ") + " · " + batch.folder.lastPathComponent + " · " + timeLabel(batch.lastAdded, now: now)
     }
 
-    @ViewBuilder private var actions: some View {
-        if batch.jobs.contains(where: { $0.state == .done && $0.canUndo && model.undoUnavailableReason($0) == nil }) {
-            IconButton("Undo All", symbol: "arrow.uturn.backward", help: "Bring back every original") {
-                model.undoAll(batch)
+    private var actions: some View {
+        HStack(spacing: 6) {
+            if batch.jobs.contains(where: { $0.state == .done && $0.canUndo && model.undoUnavailableReason($0) == nil }) {
+                IconButton("Undo All", symbol: "arrow.uturn.backward", help: "Bring back every original") {
+                    model.undoAll(batch)
+                }
             }
+            IconButton("Show in Finder", symbol: "magnifyingglass") { model.reveal(batch) }
         }
-        IconButton("Show in Finder", symbol: "magnifyingglass") { model.reveal(batch) }
+        .hoverGlideGroup()
     }
 }
 
@@ -281,35 +298,61 @@ private struct DetailText: View {
     }
 }
 
-/// A small borderless symbol button, labeled for VoiceOver and with a tooltip.
+/// A small symbol button, labeled for VoiceOver and with a tooltip. It highlights under the pointer like the
+/// panel's other buttons and dims while pressed.
 private struct IconButton: View {
     let title: String
     let symbol: String
     let help: String
     let enabled: Bool
+    let bounces: Bool
     let action: () -> Void
+    @State private var hovering = false
+    @State private var presses = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A greyed-out (`enabled: false`) button does nothing but still shows its help on hover, which `.disabled` wouldn't.
-    init(_ title: String, symbol: String, help: String? = nil, enabled: Bool = true, action: @escaping () -> Void) {
+    /// `bounces`: the symbol gives a small bounce when pressed, for a button whose result shows up elsewhere.
+    init(_ title: String, symbol: String, help: String? = nil, enabled: Bool = true, bounces: Bool = false,
+         action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.help = help ?? title
         self.enabled = enabled
+        self.bounces = bounces
         self.action = action
     }
 
     var body: some View {
-        Button { if enabled { action() } } label: {
-            Label(title, systemImage: symbol)
-                .labelStyle(.iconOnly)
+        Button {
+            guard enabled else { return }
+            if bounces && !reduceMotion { presses += 1 }
+            action()
+        } label: {
+            Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .frame(width: 16, height: 16)
+                .symbolEffect(.bounce, value: presses)
+                .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(enabled ? .secondary : .tertiary)
+        .buttonStyle(IconButtonStyle(enabled: enabled))
+        .hoverGlide(hovering, enabled: enabled, cornerRadius: 5)
+        .padding(-2)   // Takes 16 points in the row, like before; the highlight reaches 2 past that
+        .onHover { hovering = $0 }
         .help(help)
+        .accessibilityLabel(title)
         .accessibilityHint(enabled ? "" : help)
+    }
+}
+
+/// Grey, fainter while pressed, and clearly faded when it can't be used.
+private struct IconButtonStyle: ButtonStyle {
+    let enabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.secondary)
+            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.35)
     }
 }
 
