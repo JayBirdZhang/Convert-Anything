@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Menu-bar icon when idle: the app's prism, with white light going in and three rays coming out
 /// (lighter and lighter, like a spectrum). A template image, so macOS tints it for light and dark menu bars.
@@ -90,5 +91,87 @@ enum StatusIcon {
         }
         image.isTemplate = true   // Lets macOS tint it to match the menu bar
         return image
+    }
+}
+
+/// The menu-bar icon: the ring while converting (and while a finished batch waits to show its result, so the
+/// ring simply stays full), then the checkmark or exclamation mark, else the prism.
+struct MenuBarIcon: View {
+    let model: AppModel
+
+    var body: some View {
+        let (kind, image) = current
+        IconFade.shared.willShow(kind)   // Just before the new image reaches the status item
+        return Image(nsImage: image)
+    }
+
+    private var current: (IconFade.Kind, NSImage) {
+        if model.hasActiveJobs {
+            return (.ring, StatusIcon.ring(progress: model.activeProgress, pulse: model.pulsePhase))
+        }
+        if model.isSettling { return (.ring, StatusIcon.ring(progress: 1, pulse: 0)) }
+        if let done = model.feedback.icon { return (model.feedback.outcome == .failed ? .exclamation : .check, done) }
+        return (.idle, IdleIcon.image)
+    }
+}
+
+/// Crossfades the menu-bar icon when it switches to another kind of icon (prism, ring, checkmark, exclamation
+/// mark). A MenuBarExtra swaps its status button's image without animating, so a fade is put on the button's
+/// layer as the new image arrives. The ring's progress and breathing are the same kind and never fade.
+/// With Reduce Motion the icon switches instantly.
+final class IconFade {
+    enum Kind { case idle, ring, check, exclamation }
+    static let shared = IconFade()
+
+    private var kind = Kind.idle
+    private var fadePending = false
+    private var observation: NSKeyValueObservation?
+    private weak var button: NSStatusBarButton?
+    private var searching = false
+
+    func willShow(_ next: Kind) {
+        if next != kind {
+            kind = next
+            fadePending = true
+        }
+        if button == nil { observe() }
+    }
+
+    /// The status item's button isn't reachable until the first label has been drawn (or if the icon is hidden
+    /// and shown again), so this tries again a moment later.
+    private func observe() {
+        guard let button = Self.statusButton() else {
+            guard !searching else { return }
+            searching = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                searching = false
+                if button == nil { observe() }
+            }
+            return
+        }
+        self.button = button
+        observation = button.observe(\.image) { [weak self] button, _ in
+            MainActor.assumeIsolated { self?.imageChanged(on: button) }
+        }
+    }
+
+    private func imageChanged(on button: NSStatusBarButton) {
+        guard fadePending else { return }
+        fadePending = false
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = button.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.3
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "iconFade")
+    }
+
+    private static func statusButton() -> NSStatusBarButton? {
+        func find(in view: NSView) -> NSStatusBarButton? {
+            if let button = view as? NSStatusBarButton { return button }
+            return view.subviews.lazy.compactMap(find(in:)).first
+        }
+        return NSApp.windows.lazy.filter { $0.className.contains("StatusBar") }.compactMap { $0.contentView.flatMap(find(in:)) }.first
     }
 }

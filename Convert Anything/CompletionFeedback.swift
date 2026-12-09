@@ -1,10 +1,11 @@
 import AppKit
 import Observation
+import OSLog
 import SwiftUI
 import UserNotifications
 
-/// Quiet signs that conversions finished: a checkmark (or an exclamation mark) in the menu-bar icon, and a
-/// note in the menu when notifications are off, so people who never see banners still know. The same note,
+/// Quiet signs that conversions (and undos) finished: a checkmark (or an exclamation mark) in the menu-bar icon,
+/// and a note in the menu when notifications are off, so people who never see banners still know. The same note,
 /// snoozed the same way, also points out Finder's Convert to menu when it's off; one note at a time.
 @Observable final class CompletionFeedback {
     enum Outcome { case succeeded, failed }
@@ -15,15 +16,14 @@ import UserNotifications
     /// The menu shows "Finder's Convert to menu is off" while this is true. Never together with the one above.
     private(set) var showsFinderNote = false
 
-    /// When the icon last showed a result; only conversions started after it count toward the next one.
-    @ObservationIgnored private(set) var lastReported = Date.distantPast
     @ObservationIgnored private var checkTask: Task<Void, Never>?
     @ObservationIgnored private var status: UNAuthorizationStatus?
     @ObservationIgnored private var keyObserver: NSObjectProtocol?
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ConvertAnything", category: "notes")
 
     private enum Keys {
-        static let conversions = "completedConversions"   // Counts up to `noteAfter`, then stops being written
+        static let conversions = "completedConversions"   // Conversions and undos, up to `noteAfter`, then stops being written
         static let snoozedUntil = "notificationNoteSnoozedUntil"
         static let dismissals = "notificationNoteDismissals"
         static let finderSnoozedUntil = "finderNoteSnoozedUntil"
@@ -47,18 +47,24 @@ import UserNotifications
 
     // MARK: Menu-bar icon
 
-    /// Everything that was converting has finished. When it all worked, a checkmark for 2 seconds (a later
-    /// success restarts the 2 seconds rather than adding a second checkmark). When anything failed, an
-    /// exclamation mark until the menu opens or the next conversions finish.
-    func conversionsFinished(succeeded: Bool) {
-        lastReported = Date()
+    /// A batch was summarized, or something was undone, with `actions` files done. The icon shows `result`
+    /// at the same moment as the batch's notification; nil when nothing happened (everything was cancelled).
+    /// A success is a checkmark for 2 seconds (a later one restarts the 2 seconds rather than adding a second
+    /// checkmark). A failure is an exclamation mark until the menu opens or the next one finishes.
+    func completed(_ result: Outcome?, actions: Int) {
+        if let result { show(result) }
+        let count = defaults.integer(forKey: Keys.conversions)
+        if actions > 0, count < Self.noteAfter {
+            defaults.set(min(count + actions, Self.noteAfter), forKey: Keys.conversions)
+        }
+        refreshNote()
+    }
+
+    private func show(_ result: Outcome) {
         checkTask?.cancel()
         checkTask = nil
-        guard succeeded else {
-            outcome = .failed
-            return
-        }
-        outcome = .succeeded
+        outcome = result
+        guard result == .succeeded else { return }
         checkTask = Task {
             do { try await Task.sleep(for: .seconds(2)) } catch { return }   // Cancelled: a newer one owns the icon
             outcome = nil
@@ -81,15 +87,6 @@ import UserNotifications
     }
 
     // MARK: Notifications-off note
-
-    /// A batch was summarized with `converted` files done.
-    func batchFinished(converted: Int) {
-        let count = defaults.integer(forKey: Keys.conversions)
-        if converted > 0, count < Self.noteAfter {
-            defaults.set(min(count + converted, Self.noteAfter), forKey: Keys.conversions)
-        }
-        refreshNote()
-    }
 
     func turnOn() {
         if status == .notDetermined {
@@ -129,9 +126,10 @@ import UserNotifications
     }
 
     /// Cheap checks first; asks the system only once a note could actually show. Notifications come first, and
-    /// the Finder one waits its turn. Only when the menu opens or a batch finishes, never on a timer.
+    /// the Finder one waits its turn. Only when the menu opens or something finishes, never on a timer.
     private func refreshNote() {
-        guard defaults.integer(forKey: Keys.conversions) >= Self.noteAfter else {
+        let count = defaults.integer(forKey: Keys.conversions)
+        guard count >= Self.noteAfter else {
             showsNotificationNote = false
             showsFinderNote = false
             return
@@ -140,6 +138,7 @@ import UserNotifications
             && defaults.object(forKey: Keys.notifyWhenDone) as? Bool ?? true
         let finder = !isSnoozed(Keys.finderDismissals, Keys.finderSnoozedUntil)
         guard notifications || finder else {
+            log.notice("Menu notes hidden: both snoozed or dismissed, or Notify when done is off")
             showsNotificationNote = false
             showsFinderNote = false
             return
@@ -148,6 +147,7 @@ import UserNotifications
             if notifications { update(to: await Self.currentStatus()) } else { showsNotificationNote = false }
             let shows = finder && !showsNotificationNote
             showsFinderNote = shows ? !(await Self.finderMenuIsOn()) : false
+            log.notice("Menu notes after \(count) actions: notifications \(notifications ? "checked" : "skipped", privacy: .public) (status \(self.status?.rawValue ?? -1)), Finder \(finder ? "checked" : "skipped", privacy: .public); showing \(self.showsNotificationNote ? "notifications" : self.showsFinderNote ? "Finder" : "none", privacy: .public)")
         }
     }
 

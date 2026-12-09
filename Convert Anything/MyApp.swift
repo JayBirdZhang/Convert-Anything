@@ -11,13 +11,7 @@ struct MyApp: App {   // Started by `Entry` (CommandLineTool.swift) unless run a
         MenuBarExtra(isInserted: Binding(get: { launch.showsIcon }, set: { _ in })) {
             ContentView(model: model)
         } label: {
-            if model.hasActiveJobs {
-                Image(nsImage: StatusIcon.ring(progress: model.activeProgress, pulse: model.pulsePhase))
-            } else if let icon = model.feedback.icon {
-                Image(nsImage: icon)
-            } else {
-                Image(nsImage: IdleIcon.image)
-            }
+            MenuBarIcon(model: model)
         }
         .menuBarExtraStyle(.window)
     }

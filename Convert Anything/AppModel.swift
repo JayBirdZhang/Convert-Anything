@@ -59,6 +59,8 @@ import UserNotifications
     var jobs: [Job] = []
     var lastAdded = Date()
     var summarized = false      // Its notification has been sent; later renames start a new batch
+    var reported = false        // The menu-bar icon has shown its result (this comes with the notification, or just after a join)
+    var combineFailed = false   // Merging its files into one went wrong
     var combinedURL: URL?       // When a batch renamed to PDF or M4B was merged into one file
     var joinProgress: Double?   // While an audiobook's parts are being joined into one, how far along it is
     var joinTask: Task<Void, Error>?
@@ -71,6 +73,18 @@ import UserNotifications
 
     var isActive: Bool { joinProgress != nil || jobs.contains(where: \.isActive) }
     var finishedCount: Int { jobs.count(where: { !$0.isActive }) }
+
+    /// Converting has finished but the menu-bar icon hasn't shown the result yet: the batch is waiting for more
+    /// renames, or is about to be joined. Cancelled files alone have nothing to show.
+    var isSettling: Bool {
+        guard !isActive, !reported else { return false }
+        return jobs.contains { job in
+            switch job.state {
+            case .done, .failed: true
+            default: false
+            }
+        }
+    }
 
     /// Fraction of the batch's work that's done, counting each file's own progress.
     var progress: Double {
@@ -150,6 +164,9 @@ enum OriginalsMode: String, CaseIterable {
 
     var jobs: [Job] { batches.flatMap(\.jobs) }
     var hasActiveJobs: Bool { batches.contains(where: \.isActive) }
+    /// Nothing is converting, but a batch is still waiting to show its result. The menu-bar ring stays full
+    /// until then, so it turns into the checkmark together with the notification.
+    var isSettling: Bool { batches.contains(where: \.isSettling) }
 
     /// Drives the breathing dot in the menu-bar icon. Only ticks while something is converting.
     private(set) var pulsePhase: Double = 0
@@ -304,7 +321,6 @@ enum OriginalsMode: String, CaseIterable {
         guard Converter.route(from: source, to: newFormat) != nil else {
             revertRename(job)
             job.state = .failed(failureMessage(ConversionError.unsupported(source, newFormat), for: job))
-            if !hasActiveJobs { feedback.conversionsFinished(succeeded: false) }   // Never started, so no pulse to end
             summarizeWhenFinished(batch)
             return
         }
@@ -539,12 +555,6 @@ enum OriginalsMode: String, CaseIterable {
                 }
             }
         } else if !hasActiveJobs {
-            // Just finished: the jobs started since the icon last showed a result are the ones that were converting.
-            if pulseTask != nil {
-                let recent = jobs.filter { $0.started > feedback.lastReported }
-                feedback.conversionsFinished(succeeded: recent.contains { $0.state == .done }
-                    && !recent.contains { if case .failed = $0.state { true } else { false } })
-            }
             pulseTask?.cancel()
             pulseTask = nil
             pulsePhase = 0
@@ -559,16 +569,23 @@ enum OriginalsMode: String, CaseIterable {
         // over all its files at once, so there's nothing to wait for.
         let window = batch.combine == nil ? Self.batchWindow : 0
         Task {
-            let wait = batch.lastAdded.addingTimeInterval(window).timeIntervalSinceNow
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard !batch.isActive, !batch.summarized,
-                  Date().timeIntervalSince(batch.lastAdded) >= window else { return }
+            // Until the window since the last rename has passed (a newer rename moves it on).
+            while true {
+                let wait = batch.lastAdded.addingTimeInterval(window).timeIntervalSinceNow
+                guard wait > 0 else { break }
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            guard !batch.isActive, !batch.summarized else { return }
             batch.summarized = true
             if batch.to == .pdf ? (batch.combine ?? combinePDFs) : batch.to == .m4b && (batch.combine ?? combineAudiobooks) {
                 await combine(batch)
             }
             summarize(batch)
-            feedback.batchFinished(converted: batch.jobs.count { $0.state == .done })
+            // The icon follows the notification (or what it would have said), so they appear together.
+            let failed = batch.combineFailed || batch.jobs.contains { if case .failed = $0.state { true } else { false } }
+            let done = batch.jobs.count { $0.state == .done }
+            feedback.completed(failed ? .failed : done > 0 ? .succeeded : nil, actions: done)
+            batch.reported = true
         }
     }
 
@@ -629,6 +646,7 @@ enum OriginalsMode: String, CaseIterable {
             log.notice("Joining the audiobook was cancelled")
         } catch {
             log.error("Combining \(batch.to.rawValue, privacy: .public) files failed: \(error.localizedDescription, privacy: .public)")
+            batch.combineFailed = true
         }
     }
 
@@ -657,7 +675,8 @@ enum OriginalsMode: String, CaseIterable {
                    reveal: [combined], undo: batch)
         } else if failed.isEmpty {
             guard !done.isEmpty else { return }   // Everything was cancelled
-            notify("Converted \(done.count) files to \(target)", body: "In \(batch.folder.lastPathComponent)",
+            notify("Converted \(done.count) files to \(target)",
+                   body: batch.combineFailed ? "They couldn't be joined into one." : "In \(batch.folder.lastPathComponent)",
                    reveal: done.compactMap(\.resultURL), undo: batch)
         } else if done.isEmpty {
             notify("Couldn't convert \(failed.count) files to \(target)", body: failed[0].1)
@@ -686,6 +705,7 @@ enum OriginalsMode: String, CaseIterable {
             OriginalsBackup.discardFolder(of: URL(fileURLWithPath: record.trashed))
             undoStore.remove(converted: record.converted)
             jobs.first { $0.state == .done && $0.fileURL.path == record.converted }?.state = .undone
+            feedback.completed(.succeeded, actions: 1)
             notify("Restored \(url.lastPathComponent)", body: "The original is back. The converted file is in the Trash.")
         } catch {
             notify("Couldn't restore \(url.lastPathComponent)", body: error.localizedDescription)
@@ -808,6 +828,7 @@ enum OriginalsMode: String, CaseIterable {
         if let kept = job.originalInTrash { OriginalsBackup.discardFolder(of: kept) }
         undoStore.remove(converted: job.fileURL.path)
         job.state = .undone
+        feedback.completed(.succeeded, actions: 1)
     }
 
     /// Shown even with notifications off, since the user asked for the original back.
@@ -854,10 +875,12 @@ enum OriginalsMode: String, CaseIterable {
     }
 
     func undoAll(_ batch: Batch) {
-        batch.jobs.filter { $0.state == .done && $0.canUndo && undoUnavailableReason($0) == nil }.forEach(undo)
+        let undoable = batch.jobs.filter { $0.state == .done && $0.canUndo && undoUnavailableReason($0) == nil }
+        undoable.forEach(undo)
         if let combined = batch.combinedURL, FileManager.default.fileExists(atPath: combined.path) {
             try? FileManager.default.trashItem(at: combined, resultingItemURL: nil)
             batch.combinedURL = nil
+            if undoable.isEmpty { feedback.completed(.succeeded, actions: 1) }   // Otherwise each file's undo reports
         }
     }
 
@@ -874,6 +897,7 @@ enum OriginalsMode: String, CaseIterable {
     #if DEBUG
     /// Fills the history with made-up conversions, for previews and UI snapshots. Pause watching first.
     func showSamples(_ samples: [Batch]) {
+        samples.forEach { $0.reported = true }
         batches = samples
     }
     #endif
