@@ -184,7 +184,14 @@ import UserNotifications
         default: break
         }
         #endif
-        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        // Switching an app's notifications off in System Settings can leave it "authorized" with every way of
+        // showing them turned off. Nothing would ever be seen, so that counts as off too.
+        if settings.authorizationStatus == .authorized, settings.alertSetting != .enabled,
+           settings.notificationCenterSetting != .enabled {
+            return .denied
+        }
+        return settings.authorizationStatus
     }
 
     private func openNotificationSettings() {
