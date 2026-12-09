@@ -447,8 +447,19 @@ nonisolated private final class TrackSource: PCMSource {
             throw ConversionError.failed("This file has no audio track.")
         }
         guard let description = try? await track.load(.formatDescriptions).first,
-              let basic = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else {
+              var basic = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else {
             throw ConversionError.failed("Couldn't read this file's audio.")
+        }
+        // HE-AAC (the usual audio in phone and social-media videos) is stored as a half-rate mono "core" plus
+        // enhancement data. The track reports the core, but the decoder can produce the full 44.1/48 kHz stereo;
+        // reading the core alone gives a dull, 22 kHz mono result.
+        var size = 0
+        if let list = CMAudioFormatDescriptionGetFormatList(description, sizeOut: &size) {
+            for entry in UnsafeBufferPointer(start: list, count: size / MemoryLayout<AudioFormatListItem>.stride) {
+                let item = entry.mASBD
+                if item.mSampleRate > basic.mSampleRate { basic.mSampleRate = item.mSampleRate }
+                if item.mChannelsPerFrame > basic.mChannelsPerFrame { basic.mChannelsPerFrame = item.mChannelsPerFrame }
+            }
         }
         let duration = (try? await asset.load(.duration).seconds) ?? 0
         return try TrackSource(asset: asset, track: track, basic: basic, duration: duration)
