@@ -192,8 +192,9 @@ struct OnStateControl: View {
 
     var body: some View {
         Button(action: action) {
-            // Both labels are always there, so the control is as wide as the wider one.
-            ZStack {
+            // Both labels are always there, so the control is as wide as the wider one. Right-aligned, so the
+            // resting label lines up with the controls above instead of floating in the middle.
+            ZStack(alignment: .trailing) {
                 (Text(Image(systemName: "checkmark")).font(.system(size: 9, weight: .semibold)) + Text(" " + on).font(.system(size: 12)))
                     .modifier(Swap(shown: !hovering, slide: reduceMotion ? 0 : -3))
                 controlText(off)
