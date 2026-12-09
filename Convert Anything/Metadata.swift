@@ -1,5 +1,6 @@
 import AVFoundation
 import ImageIO
+import UniformTypeIdentifiers
 
 // What a converted file keeps from its original: its dates (every conversion), a photo's EXIF, an audio file's
 // tags and cover art, and a video's creation date. All of it is written while the output is being made, or added
@@ -55,6 +56,64 @@ nonisolated enum PhotoMetadata {
         metadata[kCGImagePropertyPixelWidth] = nil
         metadata[kCGImagePropertyPixelHeight] = nil
         return metadata
+    }
+}
+
+nonisolated extension PhotoMetadata {
+    /// The raw EXIF block (a TIFF structure: camera, exposure, date, GPS) for a format that stores it as a
+    /// chunk of its own, such as WebP. ImageIO only writes it inside a file, so a one-pixel JPEG carries it
+    /// there and the block is cut back out. Nil when the photo has none.
+    static func exif(_ properties: [CFString: Any], width: Int, height: Int) -> Data? {
+        let keys: [CFString] = [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary, kCGImagePropertyGPSDictionary]
+        guard keys.contains(where: { properties[$0] != nil }),
+              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let pixel = context.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, pixel, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        // JPEG: FF D8, then segments of marker (FF En), a 16-bit length that includes itself, and the body.
+        let bytes = data as Data
+        var offset = 2
+        while offset + 4 <= bytes.count, bytes[offset] == 0xFF {
+            let length = Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])
+            let body = offset + 4
+            if bytes[offset + 1] == 0xE1, length >= 8, body + length - 2 <= bytes.count,
+               bytes[body..<body + 6].elementsEqual(Array("Exif".utf8) + [0, 0]) {
+                return settingPixelSize(of: Data(bytes[body + 6 ..< body + length - 2]), width: width, height: height)
+            }
+            offset += 2 + length
+        }
+        return nil
+    }
+
+    /// ImageIO writes the one-pixel JPEG's own size into EXIF's PixelXDimension and PixelYDimension (tags A002
+    /// and A003 in the Exif IFD that tag 8769 points to). They're put right in place, 32 bits or 16 as the tag says.
+    private static func settingPixelSize(of exif: Data, width: Int, height: Int) -> Data {
+        var exif = exif
+        guard exif.count > 8, let little = [UInt8](exif.prefix(2)) == [0x49, 0x49] ? true : [UInt8](exif.prefix(2)) == [0x4D, 0x4D] ? false : nil else { return exif }
+        func read(_ at: Int, _ size: Int) -> Int? {
+            guard at >= 0, at + size <= exif.count else { return nil }
+            let bytes = (0..<size).map { Int(exif[at + $0]) }
+            return (little ? Array(bytes.reversed()) : bytes).reduce(0) { $0 << 8 | $1 }
+        }
+        func entries(ofIFDAt start: Int) -> [Int] {
+            guard let count = read(start, 2), count < 512 else { return [] }
+            return (0..<count).map { start + 2 + 12 * $0 }
+        }
+        guard let ifd0 = read(4, 4),
+              let pointer = entries(ofIFDAt: ifd0).first(where: { read($0, 2) == 0x8769 }),
+              let exifIFD = read(pointer + 8, 4) else { return exif }
+        for entry in entries(ofIFDAt: exifIFD) {
+            guard let tag = read(entry, 2), tag == 0xA002 || tag == 0xA003, let type = read(entry + 2, 2) else { continue }
+            let value = tag == 0xA002 ? width : height
+            let size = type == 3 ? 2 : 4   // SHORT or LONG
+            guard type == 3 || type == 4, value < 1 << (8 * size) else { continue }
+            let bytes = (0..<size).map { UInt8(value >> (8 * $0) & 0xFF) }
+            exif.replaceSubrange(entry + 8 ..< entry + 8 + size, with: little ? bytes : bytes.reversed())
+        }
+        return exif
     }
 }
 

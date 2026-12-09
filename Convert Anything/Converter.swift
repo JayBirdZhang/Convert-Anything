@@ -284,7 +284,7 @@ nonisolated enum ImageConversion {
 
     static func isSVG(_ url: URL) -> Bool { url.pathExtension.lowercased() == "svg" }
 
-    private static func decode(_ input: URL, quality: Quality, maxSide: Int?) throws -> (image: CGImage, properties: [CFString: Any]) {
+    static func decode(_ input: URL, quality: Quality, maxSide: Int? = nil) throws -> (image: CGImage, properties: [CFString: Any]) {
         if isSVG(input) { return (try SVG.render(input, quality: quality, maxSide: maxSide), [:]) }
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw ConversionError.failed("Couldn't read this image.")
