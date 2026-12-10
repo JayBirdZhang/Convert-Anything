@@ -1,6 +1,6 @@
 import Foundation
 
-/// Converts one file without the folder watcher, for Shortcuts and the command line.
+/// Converts one file without the folder watcher, for the command line.
 ///
 /// It runs the same engine as a rename, with the same settings (quality, every page, editable slides), but it
 /// stays out of the menu: no history row, no notification and no rename-back undo. The original is left

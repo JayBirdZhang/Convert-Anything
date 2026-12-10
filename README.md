@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/cd589974-3f86-4b3d-a146-ac4dc21ce3fd
 - **Undo by renaming back.** Change the extension back or just ⌘ + Z to get the original. Or right-click → Undo Conversion, or Undo on the notification. Originals are kept privately (not in the Trash) for 1, 3, 7 or 30 days, your choice under **Settings → Keep originals for**.
 - **Many files at once.** Select them, right-click → Rename..., and replace the extension.
 - **Or right-click → Convert to.** A Finder menu with the formats each file can become, in any folder.
-- **Shortcuts and Terminal.** A **Convert File** action in Shortcuts and a `convert-anything` command.
+- **Terminal.** A `convert-anything` command, which also works in Shortcuts through **Run Shell Script**.
 - **Audiobooks.** Rename several audio files to `.m4b` together and get one book with a chapter per file.
 - **Report a bug** from Settings, with your version and Mac details filled in and no file names.
 - **History by day.** Recent conversions in the menu, color-coded by kind of file.
@@ -102,7 +102,7 @@ Hint: To convert multiple files at once, select them, right-click → Rename...,
 
 Prefer a menu? Right-click files in Finder and choose **Convert to**. It lists what they can become, the likely ones first, and converts them just like a rename. Turn it on once: **Settings → Finder menu → Turn On…** takes you to the right place in System Settings.
 
-**Shortcuts and Terminal.** Shortcuts has a **Convert File** action. For Terminal, click **Settings → Command-line tool → Install…**, then run `convert-anything photo.heic jpg` or `convert-anything notes.md ~/Desktop/notes.docx` (`--help` lists the options). Both save the result next to the original (unless you give an output path) and use the app's settings, without adding to the menu's history.
+**Terminal.** Click **Settings → Command-line tool → Install…**, then run `convert-anything photo.heic jpg` or `convert-anything notes.md ~/Desktop/notes.docx` (`--help` lists the options). It saves the result next to the original (unless you give an output path) and uses the app's settings, without adding to the menu's history. In Shortcuts, use it in a **Run Shell Script** action.
 
 ## FAQ
 

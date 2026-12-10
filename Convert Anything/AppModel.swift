@@ -252,14 +252,12 @@ enum OriginalsMode: String, CaseIterable {
         IWork.needsAttention = { [weak self] title, body in
             Task { @MainActor [weak self] in self?.notify(title, body: body, important: true) }
         }
-        BackgroundLaunch.shared.whenNormal { [weak self] in
-            self?.restartWatcher()
-            self?.cleanUpBackups()
-        }
+        restartWatcher()
+        cleanUpBackups()
     }
 
     private func restartWatcher() {
-        watcher.watch(isWatching && !BackgroundLaunch.shared.isHolding ? watchedFolders : [])
+        watcher.watch(isWatching ? watchedFolders : [])
     }
 
     // MARK: Deciding whether a rename is a conversion request
