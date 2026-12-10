@@ -40,19 +40,16 @@ struct SettingsView: View {
                             }
                             CardDivider()
                         }
-                        SettingRow("Version \(updates.version)") {
+                        // Just updated: the dot marks the new version, and "What's New" is blue until it's opened.
+                        SettingRow("Version \(updates.version)", isNew: WhatsNew.shared.highlightsNotes) {
                             HStack(spacing: 6) {
-                                // What changed stays one click away even though updates no longer pop up a window,
-                                // and stands out after an update until it's opened.
+                                // What changed stays one click away even though updates no longer pop up a window.
                                 let fresh = WhatsNew.shared.highlightsNotes
                                 Button {
                                     WhatsNew.shared.notesOpened()
                                     NSWorkspace.shared.open(updates.releaseNotesURL)
                                 } label: {
-                                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                        controlText("What's New")
-                                        if fresh { NewDot() }
-                                    }
+                                    controlText("What's New")
                                 }
                                 .buttonStyle(.glide)
                                 .foregroundStyle(fresh ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
@@ -281,19 +278,21 @@ struct SettingRow<Control: View>: View {
     let title: String
     var detail: String?
     var help: String?
+    var isNew = false
     @ViewBuilder let control: Control
 
-    init(_ title: String, detail: String? = nil, help: String? = nil, @ViewBuilder control: () -> Control) {
+    init(_ title: String, detail: String? = nil, help: String? = nil, isNew: Bool = false, @ViewBuilder control: () -> Control) {
         self.title = title
         self.detail = detail
         self.help = help
+        self.isNew = isNew
         self.control = control()
     }
 
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                SettingTitle(title)
+                SettingTitle(title, isNew: isNew)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 10.5))   // a step under its label, so the pair reads as title and note

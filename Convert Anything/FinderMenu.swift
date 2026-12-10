@@ -51,7 +51,7 @@ enum FinderMenuRequests {
                                                                      userInfo: nil, deliverImmediately: true)
     }
 
-    /// Whether Finder shows the menu. It's off until it's turned on in System Settings.
+    /// Whether Finder shows the menu. It can be switched off in System Settings.
     static var isEnabled: Bool { checkEnabled() }
 
     /// The same check, callable off the main thread, which is where the menu's note makes it.
@@ -64,6 +64,32 @@ enum FinderMenuRequests {
         }
         #endif
         return FIFinderSyncController.isExtensionEnabled
+    }
+
+    /// The menu is on by default. On the first launch from an Applications folder, the extension is registered and
+    /// switched on, as System Settings would do it. Only once, so switching it off there sticks. Not from a disk
+    /// image or Downloads, where Finder would be pointed at a copy that's about to be moved.
+    static func turnOnByDefault() {
+        let key = "finderMenuTurnedOnByDefault"
+        let defaults = UserDefaults.standard
+        let app = Bundle.main.bundleURL.path
+        let userApplications = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications").path
+        guard !defaults.bool(forKey: key), app.hasPrefix("/Applications/") || app.hasPrefix(userApplications + "/"),
+              let appex = Bundle.main.builtInPlugInsURL?.appending(path: "Finder Menu.appex"),
+              let id = Bundle(url: appex)?.bundleIdentifier else { return }
+        defaults.set(true, forKey: key)
+        Task.detached(priority: .utility) {
+            pluginkit(["-a", appex.path])   // Registered first: right after an update it may not be yet
+            pluginkit(["-e", "use", "-i", id])
+        }
+    }
+
+    private nonisolated static func pluginkit(_ arguments: [String]) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        process.arguments = arguments
+        try? process.run()
+        process.waitUntilExit()
     }
 
     /// System Settings' list of Finder extensions, where the menu is turned on and off.

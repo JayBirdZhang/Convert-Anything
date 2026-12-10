@@ -17,7 +17,8 @@ import SwiftUI
     private(set) var showsDot = false
     /// Rows to mark, during one visit to Settings.
     private(set) var marked: Set<String> = []
-    /// "What's New" in Settings is in the accent colour with a dot: updated, and the release notes not opened since.
+    /// Settings marks the version with a dot and shows "What's New" in the accent colour: updated, and the release
+    /// notes not opened since.
     private(set) var highlightsNotes = false
 
     @ObservationIgnored private var pending: Set<String> = []
@@ -90,12 +91,17 @@ struct NewDot: View {
 /// A setting's title, with the dot after it while it's new since the last-seen version.
 struct SettingTitle: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    /// Marked whatever the list of new rows says.
+    var isNew = false
+    init(_ title: String, isNew: Bool = false) {
+        self.title = title
+        self.isNew = isNew
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
-            if WhatsNew.shared.marked.contains(title) { NewDot() }
+            if isNew || WhatsNew.shared.marked.contains(title) { NewDot() }
         }
     }
 }

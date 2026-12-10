@@ -247,6 +247,7 @@ enum OriginalsMode: String, CaseIterable {
         watcher.onRename = { [weak self] from, to in self?.handleRename(from: from, to: to) }
         Updates.isBusy = { [weak self] in self?.hasActiveJobs ?? false }   // An update's restart waits for these
         FinderMenuRequests.handler = { [weak self] request in self?.handle(request) }
+        FinderMenuRequests.turnOnByDefault()
         FinderMenuRequests.publish(undoable: [], always: true)   // A Finder menu still holding a list from before the app restarted
         watchUndoable()
         IWork.needsAttention = { [weak self] title, body in
