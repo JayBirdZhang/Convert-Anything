@@ -40,6 +40,8 @@ if ! security find-certificate -c "$IDENTITY" >/dev/null 2>&1 || ! security find
     exit 1
 fi
 
+# A clean build: files from removed features (like an old Metadata.appintents) otherwise stay in the app.
+rm -rf "$DERIVED/Build/Products" "$DERIVED/Build/Intermediates.noindex"
 xcodebuild -project "Convert Anything.xcodeproj" -scheme "Convert Anything" -configuration Release \
     -derivedDataPath "$DERIVED" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build -quiet
 
