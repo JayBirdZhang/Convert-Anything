@@ -42,10 +42,20 @@ struct SettingsView: View {
                         }
                         SettingRow("Version \(updates.version)") {
                             HStack(spacing: 6) {
-                                // What changed stays one click away even though updates no longer pop up a window.
-                                Button { NSWorkspace.shared.open(updates.releaseNotesURL) } label: { controlText("What's New") }
-                                    .buttonStyle(.glide)
-                                    .foregroundStyle(.secondary)
+                                // What changed stays one click away even though updates no longer pop up a window,
+                                // and stands out after an update until it's opened.
+                                let fresh = WhatsNew.shared.highlightsNotes
+                                Button {
+                                    WhatsNew.shared.notesOpened()
+                                    NSWorkspace.shared.open(updates.releaseNotesURL)
+                                } label: {
+                                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                        controlText("What's New")
+                                        if fresh { NewDot() }
+                                    }
+                                }
+                                .buttonStyle(.glide)
+                                .foregroundStyle(fresh ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                                 Button { updates.checkNow() } label: { controlText("Check Now") }
                             }
                         }

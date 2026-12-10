@@ -1007,7 +1007,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         if let link = response.notification.request.content.userInfo["open"] as? String, let url = URL(string: link) {
-            await MainActor.run { _ = NSWorkspace.shared.open(url) }   // "Updated to …": the release notes
+            await MainActor.run {   // "Updated to …": the release notes
+                WhatsNew.shared.notesOpened()
+                _ = NSWorkspace.shared.open(url)
+            }
             return
         }
         guard let paths = response.notification.request.content.userInfo["reveal"] as? [String] else { return }
