@@ -102,7 +102,7 @@ Hint: To convert multiple files at once, select them, right-click → Rename...,
 
 Prefer a menu? Right-click files in Finder and choose **Convert to**. It lists what they can become, the likely ones first, and converts them just like a rename. Turn it on once: **Settings → Finder menu → Turn On…** takes you to the right place in System Settings.
 
-**Terminal.** Click **Settings → Command-line tool → Install…**, then run `convert-anything photo.heic jpg` or `convert-anything notes.md ~/Desktop/notes.docx` (`--help` lists the options). It saves the result next to the original (unless you give an output path) and uses the app's settings, without adding to the menu's history. In Shortcuts, use it in a **Run Shell Script** action.
+**Terminal.** Click **Settings → Command-line tool → Install…**, then run `convert-anything --help` to see how it works. For example, `convert-anything photo.heic jpg` or `convert-anything notes.md ~/Desktop/notes.docx`. It saves the result next to the original (unless you give an output path) and uses the app's settings, without adding to the menu's history. In Shortcuts, use it in a **Run Shell Script** action.
 
 ## FAQ
 

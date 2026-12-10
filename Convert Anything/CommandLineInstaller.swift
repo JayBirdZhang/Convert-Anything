@@ -108,8 +108,9 @@ struct CommandLineToolRow: View {
     /// Why macOS is about to ask for a password, shown from the press until it's done.
     @State private var why: String?
 
-    /// The example, kept on one line: no-break spaces, and a word joiner after each hyphen so it can't wrap at "convert-".
-    private static let usage = "\(CommandLineTool.name) photo.heic jpg"
+    /// The command that explains the rest, kept on one line: no-break spaces, and a word joiner after each hyphen
+    /// so it can't wrap at "convert-".
+    private static let helpCommand = "\(CommandLineTool.name) --help"
         .replacingOccurrences(of: "-", with: "-\u{2060}").replacingOccurrences(of: " ", with: "\u{00A0}")
 
     var body: some View {
@@ -133,7 +134,7 @@ struct CommandLineToolRow: View {
         if let why { return why }
         if let error { return error }
         switch state {
-        case .installed, .notInstalled: return "In Terminal: \(Self.usage)"   // "✓ Installed" says the rest
+        case .installed, .notInstalled: return "In Terminal: \(Self.helpCommand)"   // It shows how, with examples
         case .otherCopy: return "Runs another copy. Install again to use this one."
         case .foreign: return "\(CommandLineInstaller.shim.path) is already taken"
         }

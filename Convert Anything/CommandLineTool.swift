@@ -147,13 +147,14 @@ enum CommandLineTool {
         exit(Exit.success.rawValue)
     }
 
-    /// The help text: one screen, under 80 columns. Section titles are bold and what you type is blue (the bright
-    /// one, readable on light and dark windows), but only when the output is a terminal and NO_COLOR isn't set
-    /// (https://no-color.org); piped, it's plain text.
+    /// The help text: one screen, under 80 columns. Section titles are bold and what you type is blue (a fixed
+    /// one from the 256-colour palette, since the terminal's own "blue" can come out dark or purple and hard to
+    /// read), but only when the output is a terminal and NO_COLOR isn't set (https://no-color.org); piped, it's
+    /// plain text.
     private static func usage(for stream: Int32) -> String {
         let styled = isatty(stream) != 0 && ProcessInfo.processInfo.environment["NO_COLOR"].map(\.isEmpty) != false
         func bold(_ text: String) -> String { styled ? "\u{1B}[1m\(text)\u{1B}[0m" : text }
-        func code(_ text: String) -> String { styled ? "\u{1B}[94m\(text)\u{1B}[0m" : text }
+        func code(_ text: String) -> String { styled ? "\u{1B}[38;5;33m\(text)\u{1B}[0m" : text }
         /// What to type, a gap that lines the notes up, then what it does.
         func rows(_ pairs: [(String, String)]) -> [String] {
             let width = pairs.map(\.0.count).max()! + 2
