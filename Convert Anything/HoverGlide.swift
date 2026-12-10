@@ -203,15 +203,21 @@ private struct HoverGlideItem: ViewModifier {
     let cornerRadius: CGFloat
     @Environment(\.hoverGlide) private var glide
     @State private var id = UUID()
+    @State private var rect: CGRect?
 
     func body(content: Content) -> some View {
         if let glide {
             content
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(glide.space)) } action: {
+                    rect = $0
                     glide.update(id, rect: $0, cornerRadius: cornerRadius, enabled: enabled)
                 }
                 .onChange(of: enabled) { glide.update(id, cornerRadius: cornerRadius, enabled: enabled) }
                 .onChange(of: pressed) { if pressed { glide.press(id) } }
+                // Closing the menu takes the item away (onDisappear) but keeps it, and reopening it doesn't report
+                // the frame again because it hasn't changed, so the item comes back with the frame it had. Without
+                // this, nothing in the menu lights up after it's been closed and reopened.
+                .onAppear { if let rect { glide.update(id, rect: rect, cornerRadius: cornerRadius, enabled: enabled) } }
                 .onDisappear { glide.remove(id) }
         } else {
             content.hoverHighlight((fallback || pressed) && enabled, cornerRadius: cornerRadius)
