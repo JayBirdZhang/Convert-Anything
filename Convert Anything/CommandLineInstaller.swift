@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Puts `convert-anything` on the PATH in /usr/local/bin, which every Mac's shells search without setup. That
-/// folder belongs to the system, so macOS asks for an administrator's password unless it's already writable.
+/// Puts `convert-anything`, and `ca` for short, on the PATH in /usr/local/bin, which every Mac's shells search
+/// without setup. That folder belongs to the system, so macOS asks for an administrator's password unless it's
+/// already writable. Both are added and removed together, with one password prompt.
 ///
 /// The command is a two-line shell script that runs the app's own executable. (A symlink would be simpler, but
 /// macOS then can't tell which app bundle the executable belongs to, and conversions that need the app's
@@ -17,6 +18,7 @@ enum CommandLineInstaller {
         return URL(fileURLWithPath: "/usr/local/bin")
     }()
     static let shim = folder.appending(path: CommandLineTool.name)
+    static let shortShim = folder.appending(path: CommandLineTool.shortName)
 
     /// The folder belongs to the system, so changing it takes an administrator's password.
     static var needsPassword: Bool { !FileManager.default.isWritableFile(atPath: folder.path) }
@@ -33,7 +35,15 @@ enum CommandLineInstaller {
     static var state: State {
         guard FileManager.default.fileExists(atPath: shim.path) else { return .notInstalled }
         guard let script = try? String(contentsOf: shim, encoding: .utf8), script.contains(marker) else { return .foreign }
-        return script == expectedScript ? .installed : .otherCopy
+        guard script == expectedScript else { return .otherCopy }
+        // Installed before the short name existed: "Install…" again adds it.
+        return FileManager.default.fileExists(atPath: shortShim.path) ? .installed : .notInstalled
+    }
+
+    /// Whether `ca` is ours to write or remove: absent, or one we added. Anything else by that name is left alone.
+    private static var shortIsOurs: Bool {
+        guard FileManager.default.fileExists(atPath: shortShim.path) else { return true }
+        return (try? String(contentsOf: shortShim, encoding: .utf8))?.contains(marker) == true
     }
 
     private static var executable: URL { Bundle.main.executableURL! }
@@ -52,13 +62,15 @@ enum CommandLineInstaller {
         let script = FileManager.default.temporaryDirectory.appending(path: "\(CommandLineTool.name)-\(UUID().uuidString)")
         try expectedScript.write(to: script, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: script) }
-        try await run("/bin/mkdir -p \"$3\" && /usr/bin/install -m 755 \"$1\" \"$2\"", script.path, shim.path, folder.path,
+        // The short name goes in too, unless another program already uses it ($4 is then empty).
+        try await run("/bin/mkdir -p \"$3\" && /usr/bin/install -m 755 \"$1\" \"$2\" && { [ -z \"$4\" ] || /usr/bin/install -m 755 \"$1\" \"$4\"; }",
+                      script.path, shim.path, folder.path, shortIsOurs ? shortShim.path : "",
                       prompt: "Convert Anything wants to add the \(CommandLineTool.name) command to \(folder.path), a system folder.")
     }
 
     static func uninstall() async throws {
         guard [.installed, .otherCopy].contains(state) else { return }
-        try await run("/bin/rm -f \"$1\"", shim.path,
+        try await run("/bin/rm -f \"$1\" && { [ -z \"$2\" ] || /bin/rm -f \"$2\"; }", shim.path, shortIsOurs ? shortShim.path : "",
                       prompt: "Convert Anything wants to remove the \(CommandLineTool.name) command from \(folder.path), a system folder.")
     }
 
@@ -110,7 +122,7 @@ struct CommandLineToolRow: View {
 
     /// The command that explains the rest, kept on one line: no-break spaces, and a word joiner after each hyphen
     /// so it can't wrap at "convert-".
-    private static let helpCommand = "\(CommandLineTool.name) --help"
+    private static let helpCommand = "\(CommandLineTool.shortName) --help"
         .replacingOccurrences(of: "-", with: "-\u{2060}").replacingOccurrences(of: " ", with: "\u{00A0}")
 
     var body: some View {

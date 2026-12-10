@@ -17,8 +17,7 @@ import SwiftUI
     private(set) var showsDot = false
     /// Rows to mark, during one visit to Settings.
     private(set) var marked: Set<String> = []
-    /// Settings marks the version with a dot and shows "What's New" in the accent colour: updated, and the release
-    /// notes not opened since.
+    /// "What's New" in Settings is in the accent colour: updated, and the release notes not opened since.
     private(set) var highlightsNotes = false
 
     @ObservationIgnored private var pending: Set<String> = []
@@ -48,8 +47,8 @@ import SwiftUI
         pending = Set(Self.newRows.filter {
             seen.compare($0.version, options: .numeric) == .orderedAscending
                 && $0.version.compare(current, options: .numeric) != .orderedDescending
-        }.flatMap(\.titles))
-        showsDot = true   // Even with no new rows, "What's New" is there to point at
+        }.flatMap(\.titles) + ["Version \(current)"])   // And the version row, where "What's New" is
+        showsDot = true
     }
 
     /// The release notes were opened, from Settings or the "Updated to" notification.
@@ -91,17 +90,12 @@ struct NewDot: View {
 /// A setting's title, with the dot after it while it's new since the last-seen version.
 struct SettingTitle: View {
     let title: String
-    /// Marked whatever the list of new rows says.
-    var isNew = false
-    init(_ title: String, isNew: Bool = false) {
-        self.title = title
-        self.isNew = isNew
-    }
+    init(_ title: String) { self.title = title }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
-            if isNew || WhatsNew.shared.marked.contains(title) { NewDot() }
+            if WhatsNew.shared.marked.contains(title) { NewDot() }
         }
     }
 }

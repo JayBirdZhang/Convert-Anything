@@ -16,6 +16,8 @@ import SwiftUI   // For MyApp.main()
 /// app's history, undo records or settings, and the running app ignores the files it writes.
 enum CommandLineTool {
     nonisolated static let name = "convert-anything"
+    /// The same command, quicker to type. Installed beside the full name unless something else already has it.
+    nonisolated static let shortName = "ca"
 
     private enum Exit: Int32 {
         case success = 0
@@ -70,7 +72,7 @@ enum CommandLineTool {
         }
         guard positional.count == 2 else {
             if positional.isEmpty { FileHandle.standardError.write(Data(usage(for: STDERR_FILENO).utf8)); exit(Exit.usage.rawValue) }
-            fail("Expected an input file and an output file or format. See \(name) --help.", .usage)
+            fail("Expected an input file and an output file or format. See \(shortName) --help.", .usage)
         }
 
         let input = URL(fileURLWithPath: positional[0])
@@ -78,7 +80,7 @@ enum CommandLineTool {
         do {
             destination = try parseDestination(positional[1])
         } catch {
-            fail(error.localizedDescription + " Run \(name) --list-formats to see them all.", .usage)
+            fail(error.localizedDescription + " Run \(shortName) --list-formats to see them all.", .usage)
         }
 
         let plan: HeadlessConversion.Plan
@@ -161,16 +163,16 @@ enum CommandLineTool {
             return pairs.map { "  " + code($0.0) + String(repeating: " ", count: width - $0.0.count) + $0.1 }
         }
         var lines = [
-            "\(bold(name)) — convert files with Convert Anything",
+            "\(bold(shortName)) (or \(bold(name))) — convert files with Convert Anything",
             "",
-            "\(bold("Usage:")) " + code("\(name) [options] <file> <format or new file>"),
+            "\(bold("Usage:")) " + code("\(shortName) [options] <file> <format or new file>"),
             "",
             bold("Examples:"),
         ]
         lines += rows([
-            ("\(name) photo.heic jpg", "photo.jpg in the same folder"),
-            ("\(name) notes.md ~/Desktop/notes.docx", "a new file where you choose"),
-            ("\(name) --quality small clip.mov mp4", "a smaller video"),
+            ("\(shortName) photo.heic jpg", "photo.jpg in the same folder"),
+            ("\(shortName) notes.md ~/Desktop/notes.docx", "a new file where you choose"),
+            ("\(shortName) --quality small clip.mov mp4", "a smaller video"),
         ])
         lines += ["", bold("Options:")]
         lines += rows([
