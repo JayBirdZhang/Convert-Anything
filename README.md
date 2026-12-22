@@ -120,7 +120,7 @@ Turn that off or check it yourself under **Settings → Updates**.
 
 ## License
 
-Copyright (C) 2026 JayBirdZhang.
+Copyright (C) 2026 Jay Zhang.
 
 Convert Anything is free software: you can redistribute it and/or modify it under the terms of the
 [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
