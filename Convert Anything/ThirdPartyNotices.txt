@@ -1,6 +1,6 @@
 Convert Anything — license and third-party software
 
-Convert Anything is free software: copyright (C) 2026 JayBirdZhang, licensed under the GNU
+Convert Anything is free software: copyright (C) 2026 Jay Zhang, licensed under the GNU
 General Public License, version 3 or (at your option) any later version. Its source code is at
 https://github.com/JayBirdZhang/convert-anything
 
